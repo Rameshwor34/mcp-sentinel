@@ -1,7 +1,5 @@
 # MCP Sentinel — Architecture Guide
 
-See [MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf](MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf) for the complete visual blueprint.
-
 ## Data Plane vs. Control Plane
 
 1. **Data Plane (Hot Path — `sentinel_core/gateway.py`):**
