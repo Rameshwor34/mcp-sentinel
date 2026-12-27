@@ -1,0 +1,30 @@
+# MCP Sentinel — Autonomous Build Checklist (`TODO.md`)
+
+- [x] Core data models & SQLite SHA-256 hash-chained audit ledger (`sentinel_core/models.py`, `audit.py`)
+- [x] Cryptographic SHA-256 tool manifest hash pinning & rug-pull drift detector (`sentinel_core/pinning.py`)
+- [x] Inline DLP secret & PII redaction (`sentinel_core/dlp.py`)
+- [x] Deterministic default-deny policy engine + OPA/Rego packs (`sentinel_core/policy.py`, `policies/`)
+- [x] Auto-discovery scanner for Claude Desktop, Claude Code, Cursor & VS Code (`sentinel_core/scanner.py`)
+- [x] Live `stdio` JSON-RPC security gateway proxy (`sentinel_core/gateway.py`)
+- [x] Sentinel Graph + RBCO robust minimal-utility-loss optimizer (`sentinel_core/graph.py`)
+- [x] OAuth 2.1 + mandatory RFC 8707 audience verifier & RFC 9728 metadata (`sentinel_core/auth.py`)
+- [x] Remote Streamable HTTP MCP gateway, rate limiter & kill switch (`sentinel_core/http_gateway.py`, `ratelimit.py`)
+- [x] RedTeam v2 benchmark suite with Wilson 95% CIs & baseline comparisons (`sentinel_core/eval_harness.py`)
+- [x] Enterprise Governance, HITL approval queue & evidence report exporter (`sentinel_core/governance.py`)
+- [x] Online Welford behavioral drift fingerprinting (`sentinel_core/behavioral.py`)
+- [x] Safe live `stdio` MCP manifest probe (`sentinel_core/mcp_probe.py`)
+- [x] Supply-chain CycloneDX SBOM auditor (`sentinel_core/supply_chain.py`)
+- [x] Adaptive distribution-shift RedTeam mutation fuzzer (`sentinel_core/adaptive_redteam.py`)
+- [x] Policy bundle HMAC-SHA256 signing & verification (`sentinel_core/bundle_signing.py`)
+- [x] OpenTelemetry OTLP/JSON span exporter (`sentinel_core/otel.py`)
+- [x] JSON Schema argument validator wired into gateway (`sentinel_core/schema_validator.py`)
+- [x] Multi-tenant Agent & Server identity registry (`sentinel_core/registry.py`)
+- [x] Kubernetes Helm chart with default-deny egress NetworkPolicy (`deploy/helm/mcp-sentinel/`)
+- [x] Public interactive GitHub Pages website without 10-page PDF links (`site/index.html`)
+- [x] **RBCO-to-OPA/Rego Policy Compiler** (`sentinel_core/policy_compiler.py`)
+- [x] **Network Egress Allowlist & SSRF Guard** (`sentinel_core/egress.py`) wired into gateway
+- [x] **Incident Reconstruction & Policy-Simulation Replay Engine** (`sentinel_core/replay.py`)
+- [x] **Prometheus `/metrics` Telemetry Exporter** (`sentinel_core/metrics.py`) wired into control plane
+- [x] **Tests for compiler, egress/SSRF, replay, and Prometheus metrics**
+- [x] **CLI wiring (`compile-rbco`, `replay`) & README / website sync**
+- [x] **Full verification sweep, clean git commit & push to `origin/main`**

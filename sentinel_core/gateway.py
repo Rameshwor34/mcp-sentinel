@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .audit import AuditLedger
 from .dlp import redact_value
+from .egress import check_egress_policy
 from .models import Decision, SecurityEvent, ToolManifest, utc_now_iso
 from .pinning import ManifestPinStore, compute_manifest_hash
 from .policy import PolicyEngine
@@ -112,6 +113,39 @@ class SentinelGatewayProcessor:
                         "data": {"event_id": event.event_id, "rule_id": "schema_validation_failed"},
                     },
                 }
+
+        # Deterministic SSRF / network egress check on URLs inside tool arguments
+        egress_ok, egress_errs = check_egress_policy(args, block_private_ips=True)
+        if not egress_ok:
+            total_ms = (time.perf_counter() - t0) * 1000
+            event = SecurityEvent(
+                event_id=f"evt_{uuid.uuid4().hex[:12]}",
+                trace_id=self.trace_id,
+                ts=utc_now_iso(),
+                agent_id=self.agent_id,
+                server_id=self.server_id,
+                tool_name=tool_name,
+                method=method,
+                decision=Decision.DENY,
+                rule_id="egress_ssrf_blocked",
+                reasons=egress_errs,
+                manifest_sha256=manifest_hash,
+                pinned_match=pinned_ok,
+                session_taint=list(self.taint_sources),
+                redacted_count=redacted_count,
+                args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
+                gateway_latency_ms=total_ms,
+            )
+            self.audit.append(event)
+            return None, {
+                "jsonrpc": "2.0",
+                "id": msg.get("id"),
+                "error": {
+                    "code": -32005,
+                    "message": f"[MCP Sentinel DENY] (egress_ssrf_blocked): {'; '.join(egress_errs)}",
+                    "data": {"event_id": event.event_id, "rule_id": "egress_ssrf_blocked"},
+                },
+            }
 
         eval_res = self.policy.evaluate_tool_call(
             server_id=self.server_id,

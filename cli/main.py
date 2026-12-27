@@ -19,6 +19,9 @@ from sentinel_core.http_gateway import run_http_gateway
 from sentinel_core.mcp_probe import probe_stdio_server
 from sentinel_core.otel import export_events_otlp_json
 from sentinel_core.pinning import ManifestPinStore
+from sentinel_core.policy import PolicyConfig, PolicyEngine
+from sentinel_core.policy_compiler import compile_rbco_to_rego
+from sentinel_core.replay import replay_events_under_policy
 from sentinel_core.scanner import scan_local_clients
 from sentinel_core.server import run_server
 from sentinel_core.supply_chain import generate_sbom
@@ -235,6 +238,30 @@ def _cmd_export_otel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compile_rbco(args: argparse.Namespace) -> int:
+    opt = build_quantai_reference_graph().optimize_rbco_intervention(
+        max_utility_budget=args.budget, lam=args.lam
+    )
+    rego = compile_rbco_to_rego(
+        opt,
+        mode=args.mode,
+        out_path=Path(args.out) if args.out else None,
+    )
+    if args.out:
+        print(f"Compiled RBCO OPA/Rego policy written to {args.out}")
+    else:
+        print(rego)
+    return 0
+
+
+def _cmd_replay(args: argparse.Namespace) -> int:
+    events = AuditLedger().list_events(limit=args.limit)
+    policy = PolicyEngine(PolicyConfig(max_order_usd=args.max_order_usd))
+    diff = replay_events_under_policy(events, policy)
+    print(json.dumps(diff, indent=2))
+    return 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     run_server(host=args.host, port=args.port)
     return 0
@@ -338,6 +365,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ot.add_argument("--limit", type=int, default=100)
     sp_ot.add_argument("--out", default=None)
     sp_ot.set_defaults(func=_cmd_export_otel)
+
+    sp_cr = sub.add_parser("compile-rbco", help="Compile RBCO graph cuts into executable OPA/Rego policy")
+    sp_cr.add_argument("--budget", type=float, default=2.0)
+    sp_cr.add_argument("--lam", type=float, default=0.15)
+    sp_cr.add_argument("--mode", choices=["require_hitl", "deny"], default="require_hitl")
+    sp_cr.add_argument("--out", default=None)
+    sp_cr.set_defaults(func=_cmd_compile_rbco)
+
+    sp_rp = sub.add_parser("replay", help="Replay audit events through a candidate policy for diff analysis")
+    sp_rp.add_argument("--limit", type=int, default=200)
+    sp_rp.add_argument("--max-order-usd", type=float, default=50_000.0)
+    sp_rp.set_defaults(func=_cmd_replay)
 
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")

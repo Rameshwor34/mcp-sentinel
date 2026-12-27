@@ -27,6 +27,10 @@ MCP Sentinel sits between AI hosts (**Claude Desktop, Claude Code, Cursor, VS Co
 | **Behavioral Drift Monitor** | `sentinel_core/behavioral.py` | ✅ Live | Online Welford z-score fingerprinting over payload size, Shannon entropy, and error rates to detect silent server-side rug pulls even with identical manifests. |
 | **Sentinel Governance & HITL** | `sentinel_core/governance.py` | ✅ Live | SQLite HITL approval queue, readiness mappings (NIST AI RMF, OWASP LLM Top 10, SOC 2, ISO 27001, EU AI Act) & JSON/Markdown evidence report exporter. |
 | **Kubernetes Helm Chart** | `deploy/helm/mcp-sentinel/` | ✅ Live | Non-root, read-only rootfs Deployment with default-deny egress NetworkPolicy. |
+| **RBCO Policy Compiler** | `sentinel_core/policy_compiler.py` | ✅ Live | Compiles optimal graph intervention cuts directly into executable OPA/Rego bundles (`sentinel compile-rbco`). |
+| **SSRF / Egress Guard** | `sentinel_core/egress.py` | ✅ Live | Blocks cloud metadata (`169.254.169.254`), private/loopback IPs, and disallowed domains in `tools/call` arguments. |
+| **Policy Simulation Replay** | `sentinel_core/replay.py` | ✅ Live | Replays recorded audit events through candidate policies to surface exact decision diffs before rollout (`sentinel replay`). |
+| **Prometheus Metrics** | `sentinel_core/metrics.py` | ✅ Live | Exports `/metrics` (v0.0.4) with decision counters, DLP redactions, drift blocks, and p50/p95/p99 latency quantiles. |
 | **Command Center UI** | `sentinel_core/server.py` + `web/` | ✅ Live | Obsidian dark-mode (with Light Mode parity) control plane displaying live security events, interactive Sentinel Graph, MCP Intelligence directory & pin status, RedTeam baseline comparisons, Governance mappings, and Execution Trace Inspector. |
 
 ---

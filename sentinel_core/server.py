@@ -13,6 +13,7 @@ from .audit import AuditLedger
 from .eval_harness import run_evaluation_suite
 from .governance import ApprovalQueue, generate_evidence_bundle
 from .graph import build_quantai_reference_graph
+from .metrics import format_prometheus_metrics
 from .pinning import ManifestPinStore
 from .scanner import scan_local_clients
 
@@ -82,6 +83,17 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
 
         if path == "/api/approvals":
             self._send_json({"approvals": ApprovalQueue().list_requests(limit=50)})
+            return
+
+        if path == "/metrics":
+            events = AuditLedger().list_events(limit=5000)
+            pins_count = len(ManifestPinStore().list_pins())
+            body = format_prometheus_metrics(events, pins_count=pins_count).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if path == "/api/overview":
