@@ -8,7 +8,8 @@
 
 MCP Sentinel sits between AI hosts (**Claude Desktop, Claude Code, Cursor, VS Code, custom agentic pipelines**) and external **Model Context Protocol (MCP)** servers to provide deterministic runtime protection, cryptographic manifest pinning, taint-flow tracking, graph-based RBCO risk optimization, and tamper-evident governance.
 
-> 📄 **Full Enterprise Blueprint:** See [docs/MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf](docs/MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf)
+> 🌐 **Live Website:** [https://rameshwor34.github.io/mcp-sentinel/](https://rameshwor34.github.io/mcp-sentinel/)  
+> 📄 **Full Enterprise Blueprint:** [docs/MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf](docs/MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf)
 
 ---
 

@@ -14,6 +14,7 @@ from sentinel_core.gateway import run_stdio_proxy
 from sentinel_core.governance import ApprovalQueue, generate_evidence_bundle, render_evidence_markdown
 from sentinel_core.graph import build_quantai_reference_graph
 from sentinel_core.http_gateway import run_http_gateway
+from sentinel_core.mcp_probe import probe_stdio_server
 from sentinel_core.pinning import ManifestPinStore
 from sentinel_core.scanner import scan_local_clients
 from sentinel_core.server import run_server
@@ -166,6 +167,25 @@ def _cmd_approvals(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _cmd_probe(args: argparse.Namespace) -> int:
+    cmd = list(args.upstream)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    pin_store = ManifestPinStore() if (args.pin or args.verify_pins) else None
+    res = probe_stdio_server(
+        server_id=args.server_id,
+        command=cmd,
+        timeout_sec=args.timeout,
+        pin_store=pin_store,
+        auto_pin=args.pin,
+    )
+    print(json.dumps(res, indent=2))
+    if not res.get("ok"):
+        return 1
+    high = sum(1 for f in res["findings"] if f["severity"] in ("CRITICAL", "HIGH"))
+    return 1 if (args.fail_on_high and high > 0) else 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     run_server(host=args.host, port=args.port)
     return 0
@@ -233,6 +253,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp_apr.add_argument("--id", dest="approval_id", default=None)
     sp_apr.add_argument("--by", default="secops-operator")
     sp_apr.set_defaults(func=_cmd_approvals)
+
+    sp_probe = sub.add_parser("probe", help="Safely probe a live stdio MCP server's tools/list manifest")
+    sp_probe.add_argument("--server-id", required=True)
+    sp_probe.add_argument("--timeout", type=float, default=10.0)
+    sp_probe.add_argument("--pin", action="store_true", help="Auto-pin newly discovered tools")
+    sp_probe.add_argument("--verify-pins", action="store_true", help="Verify against existing pins")
+    sp_probe.add_argument("--fail-on-high", action="store_true")
+    sp_probe.add_argument("upstream", nargs=argparse.REMAINDER, help="MCP server command after '--'")
+    sp_probe.set_defaults(func=_cmd_probe)
 
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")
