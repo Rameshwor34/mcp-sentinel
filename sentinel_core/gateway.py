@@ -25,6 +25,7 @@ from .models import Decision, SecurityEvent, ToolManifest, utc_now_iso
 from .pinning import ManifestPinStore, compute_manifest_hash
 from .policy import PolicyEngine
 from .scanner import inspect_tool_manifest
+from .schema_validator import validate_args_against_schema
 
 
 class SentinelGatewayProcessor:
@@ -53,6 +54,7 @@ class SentinelGatewayProcessor:
         self.taint_sources: List[str] = []
         self._tool_hashes: Dict[str, str] = {}
         self._tool_pinned_ok: Dict[str, bool] = {}
+        self._tool_schemas: Dict[str, Dict[str, Any]] = {}
 
     def process_client_message(self, msg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
@@ -75,6 +77,41 @@ class SentinelGatewayProcessor:
 
         manifest_hash = self._tool_hashes.get(tool_name, "")
         pinned_ok = self._tool_pinned_ok.get(tool_name, True)
+
+        # Deterministic JSON Schema validation against pinned inputSchema
+        schema = self._tool_schemas.get(tool_name)
+        if schema:
+            schema_ok, schema_errs = validate_args_against_schema(args, schema)
+            if not schema_ok:
+                total_ms = (time.perf_counter() - t0) * 1000
+                event = SecurityEvent(
+                    event_id=f"evt_{uuid.uuid4().hex[:12]}",
+                    trace_id=self.trace_id,
+                    ts=utc_now_iso(),
+                    agent_id=self.agent_id,
+                    server_id=self.server_id,
+                    tool_name=tool_name,
+                    method=method,
+                    decision=Decision.DENY,
+                    rule_id="schema_validation_failed",
+                    reasons=schema_errs,
+                    manifest_sha256=manifest_hash,
+                    pinned_match=pinned_ok,
+                    session_taint=list(self.taint_sources),
+                    redacted_count=redacted_count,
+                    args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
+                    gateway_latency_ms=total_ms,
+                )
+                self.audit.append(event)
+                return None, {
+                    "jsonrpc": "2.0",
+                    "id": msg.get("id"),
+                    "error": {
+                        "code": -32602,
+                        "message": f"[MCP Sentinel DENY] (schema_validation_failed): {'; '.join(schema_errs)}",
+                        "data": {"event_id": event.event_id, "rule_id": "schema_validation_failed"},
+                    },
+                }
 
         eval_res = self.policy.evaluate_tool_call(
             server_id=self.server_id,
@@ -146,6 +183,7 @@ class SentinelGatewayProcessor:
                     self.server_id, t_name, t_desc, manifest.input_schema
                 )
                 self._tool_hashes[t_name] = manifest.sha256
+                self._tool_schemas[t_name] = manifest.input_schema
 
                 pinned_ok, pin_status, _ = self.pin_store.verify_tool(
                     manifest, auto_pin_new=self.auto_pin_new

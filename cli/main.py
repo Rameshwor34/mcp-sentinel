@@ -10,12 +10,14 @@ from typing import List, Optional
 
 from sentinel_core.adaptive_redteam import run_adaptive_robustness_eval
 from sentinel_core.audit import AuditLedger
+from sentinel_core.bundle_signing import sign_policy_bundle, verify_policy_bundle
 from sentinel_core.eval_harness import run_evaluation_suite
 from sentinel_core.gateway import run_stdio_proxy
 from sentinel_core.governance import ApprovalQueue, generate_evidence_bundle, render_evidence_markdown
 from sentinel_core.graph import build_quantai_reference_graph
 from sentinel_core.http_gateway import run_http_gateway
 from sentinel_core.mcp_probe import probe_stdio_server
+from sentinel_core.otel import export_events_otlp_json
 from sentinel_core.pinning import ManifestPinStore
 from sentinel_core.scanner import scan_local_clients
 from sentinel_core.server import run_server
@@ -205,6 +207,34 @@ def _cmd_redteam_fuzz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_bundle_sign(args: argparse.Namespace) -> int:
+    manifest = sign_policy_bundle(Path(args.dir), args.secret, version=args.version)
+    out = json.dumps(manifest, indent=2)
+    if args.out:
+        Path(args.out).write_text(out, encoding="utf-8")
+        print(f"Signed bundle manifest written to {args.out}")
+    else:
+        print(out)
+    return 0
+
+
+def _cmd_bundle_verify(args: argparse.Namespace) -> int:
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    ok, reason = verify_policy_bundle(Path(args.dir), manifest, args.secret)
+    print(json.dumps({"valid": ok, "reason": reason}))
+    return 0 if ok else 1
+
+
+def _cmd_export_otel(args: argparse.Namespace) -> int:
+    events = AuditLedger().list_events(limit=args.limit)
+    payload = export_events_otlp_json(events, out_path=Path(args.out) if args.out else None)
+    if args.out:
+        print(f"Exported {len(events)} span(s) to {args.out}")
+    else:
+        print(json.dumps(payload, indent=2))
+    return 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     run_server(host=args.host, port=args.port)
     return 0
@@ -290,6 +320,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_fuzz = sub.add_parser("redteam-fuzz", help="Run adaptive distribution-shift RedTeam mutations")
     sp_fuzz.set_defaults(func=_cmd_redteam_fuzz)
+
+    sp_bs = sub.add_parser("bundle-sign", help="Cryptographically sign a policy bundle directory")
+    sp_bs.add_argument("--dir", default="policies")
+    sp_bs.add_argument("--secret", required=True)
+    sp_bs.add_argument("--version", default="1.0.0")
+    sp_bs.add_argument("--out", default=None)
+    sp_bs.set_defaults(func=_cmd_bundle_sign)
+
+    sp_bv = sub.add_parser("bundle-verify", help="Verify a signed policy bundle manifest")
+    sp_bv.add_argument("--dir", default="policies")
+    sp_bv.add_argument("--manifest", required=True)
+    sp_bv.add_argument("--secret", required=True)
+    sp_bv.set_defaults(func=_cmd_bundle_verify)
+
+    sp_ot = sub.add_parser("export-otel", help="Export audit events as OpenTelemetry OTLP/JSON")
+    sp_ot.add_argument("--limit", type=int, default=100)
+    sp_ot.add_argument("--out", default=None)
+    sp_ot.set_defaults(func=_cmd_export_otel)
 
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")
