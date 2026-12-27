@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mcp-sentinel
+description: Zero-Trust Security, Intelligence and Governance Platform for MCP Servers & AI Agents
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

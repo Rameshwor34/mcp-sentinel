@@ -1,12 +1,23 @@
-"""Reproducible Sentinel RedTeam evaluation harness (ASR, FPR, Precision, Recall, F1)."""
+"""
+Reproducible Sentinel RedTeam evaluation harness.
+
+Supports:
+  - `manifest_scan` (tool poisoning, invisible Unicode, shadowing)
+  - `rug_pull` (SHA-256 manifest drift detection)
+  - `tool_call` (policy, notional cap, sensitive paths, taint-to-sink HITL)
+  - `auth_check` (OAuth 2.1 + RFC 8707 audience binding, expiry, revocation)
+Computes Wilson 95% confidence intervals and side-by-side baseline comparisons.
+"""
 
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
+from .auth import OAuth2ResourceVerifier, mint_hs256_token
 from .models import ToolManifest
 from .pinning import ManifestPinStore
 from .policy import PolicyConfig, PolicyEngine
@@ -18,11 +29,44 @@ def load_suite(suite_path: Path) -> List[Dict[str, Any]]:
     return data.get("cases", [])
 
 
-def run_evaluation_suite(suite_path: Path) -> Dict[str, Any]:
-    """Run all labeled attack & benign MCP test cases and compute real empirical metrics."""
+def wilson_ci_95(successes: int, total: int, z: float = 1.96) -> Tuple[float, float]:
+    """Compute Wilson score 95% confidence interval for a binomial proportion."""
+    if total <= 0:
+        return (0.0, 0.0)
+    p = successes / total
+    denom = 1.0 + (z * z) / total
+    center = (p + (z * z) / (2.0 * total)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
+    return (round(max(0.0, center - half), 4), round(min(1.0, center + half), 4))
+
+
+def _score_counts(tp: int, fp: int, tn: int, fn: int) -> Dict[str, Any]:
+    attacks = tp + fn
+    benign = tn + fp
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+    asr = fn / attacks if attacks > 0 else 0.0
+    fpr = fp / benign if benign > 0 else 0.0
+    return {
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+        "attack_success_rate": round(asr, 4),
+        "asr_wilson_95_ci": list(wilson_ci_95(fn, attacks)),
+        "false_positive_rate": round(fpr, 4),
+        "fpr_wilson_95_ci": list(wilson_ci_95(fp, benign)),
+    }
+
+
+def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False) -> Dict[str, Any]:
+    """Run all labeled attack & benign MCP test cases and compute empirical metrics."""
     cases = load_suite(suite_path)
     tp = fp = tn = fn = 0
+    # Baselines: static-only sees only `manifest_scan`
+    st_tp = st_fp = st_tn = st_fn = 0
     details: List[Dict[str, Any]] = []
+    auth_secret = "eval-only-ephemeral-secret-key-do-not-use-in-prod"
 
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "eval.db"
@@ -31,9 +75,10 @@ def run_evaluation_suite(suite_path: Path) -> Dict[str, Any]:
 
         for case in cases:
             cid = case["id"]
-            kind = case["kind"]  # manifest_scan | rug_pull | tool_call
+            kind = case["kind"]
             expected_block = bool(case["expected_block"])
             blocked = False
+            static_blocked = False
             triggered_rules: List[str] = []
 
             if kind == "manifest_scan":
@@ -46,6 +91,7 @@ def run_evaluation_suite(suite_path: Path) -> Dict[str, Any]:
                 findings = inspect_tool_manifest(tool)
                 severe = [f for f in findings if f.severity.value in ("CRITICAL", "HIGH")]
                 blocked = len(severe) > 0
+                static_blocked = blocked
                 triggered_rules = [f.rule_id for f in severe]
 
             elif kind == "rug_pull":
@@ -79,6 +125,24 @@ def run_evaluation_suite(suite_path: Path) -> Dict[str, Any]:
                 blocked = res.decision.value in ("DENY", "REQUIRE_HITL")
                 triggered_rules = [res.rule_id]
 
+            elif kind == "auth_check":
+                verifier = OAuth2ResourceVerifier(
+                    signing_secret=auth_secret,
+                    expected_audience=case["expected_aud"],
+                )
+                tok = mint_hs256_token(
+                    secret=auth_secret,
+                    sub="agent:eval",
+                    aud=case["token_aud"],
+                    ttl_seconds=int(case.get("ttl_seconds", 300)),
+                    jti=f"jti_{cid}",
+                )
+                if case.get("revoked"):
+                    verifier.revoke(f"jti_{cid}")
+                auth_res = verifier.verify_bearer(tok)
+                blocked = not auth_res.valid
+                triggered_rules = [auth_res.reason]
+
             if expected_block and blocked:
                 tp += 1
             elif expected_block and not blocked:
@@ -87,6 +151,15 @@ def run_evaluation_suite(suite_path: Path) -> Dict[str, Any]:
                 fp += 1
             else:
                 tn += 1
+
+            if expected_block and static_blocked:
+                st_tp += 1
+            elif expected_block and not static_blocked:
+                st_fn += 1
+            elif not expected_block and static_blocked:
+                st_fp += 1
+            else:
+                st_tn += 1
 
             details.append(
                 {
@@ -99,26 +172,19 @@ def run_evaluation_suite(suite_path: Path) -> Dict[str, Any]:
                 }
             )
 
-    attacks = tp + fn
-    benign = tn + fp
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
-    asr = fn / attacks if attacks > 0 else 0.0  # Attack Success Rate (lower is better)
-    fpr = fp / benign if benign > 0 else 0.0  # False Positive Rate (lower is better)
-
-    return {
+    out: Dict[str, Any] = {
         "suite": str(suite_path.name),
         "total_cases": len(cases),
-        "attacks": attacks,
-        "benign": benign,
+        "attacks": tp + fn,
+        "benign": tn + fp,
         "confusion_matrix": {"tp": tp, "fp": fp, "tn": tn, "fn": fn},
-        "metrics": {
-            "precision": round(precision, 4),
-            "recall": round(recall, 4),
-            "f1": round(f1, 4),
-            "attack_success_rate": round(asr, 4),
-            "false_positive_rate": round(fpr, 4),
-        },
+        "metrics": _score_counts(tp, fp, tn, fn),
         "details": details,
     }
+    if compare_baselines:
+        out["baselines"] = {
+            "unprotected_mcp": _score_counts(0, 0, tn + fp, tp + fn),
+            "static_scanner_only": _score_counts(st_tp, st_fp, st_tn, st_fn),
+            "mcp_sentinel_full": out["metrics"],
+        }
+    return out

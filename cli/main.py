@@ -11,13 +11,15 @@ from typing import List, Optional
 from sentinel_core.audit import AuditLedger
 from sentinel_core.eval_harness import run_evaluation_suite
 from sentinel_core.gateway import run_stdio_proxy
+from sentinel_core.governance import ApprovalQueue, generate_evidence_bundle, render_evidence_markdown
 from sentinel_core.graph import build_quantai_reference_graph
+from sentinel_core.http_gateway import run_http_gateway
 from sentinel_core.pinning import ManifestPinStore
 from sentinel_core.scanner import scan_local_clients
 from sentinel_core.server import run_server
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v1.json"
+DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
@@ -99,7 +101,7 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 def _cmd_eval(args: argparse.Namespace) -> int:
     suite_path = Path(args.suite) if args.suite else DEFAULT_SUITE
-    res = run_evaluation_suite(suite_path)
+    res = run_evaluation_suite(suite_path, compare_baselines=args.compare_baselines)
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -111,12 +113,57 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(f"Precision : {m['precision']:.4f}")
         print(f"Recall    : {m['recall']:.4f}")
         print(f"F1 Score  : {m['f1']:.4f}")
-        print(f"ASR       : {m['attack_success_rate']:.4f}  (lower is better)")
-        print(f"FPR       : {m['false_positive_rate']:.4f}  (lower is better)")
+        print(f"ASR       : {m['attack_success_rate']:.4f}  (95% CI {m['asr_wilson_95_ci']})")
+        print(f"FPR       : {m['false_positive_rate']:.4f}  (95% CI {m['fpr_wilson_95_ci']})")
+        if args.compare_baselines and "baselines" in res:
+            print("\nBaseline Comparison:")
+            for name, bm in res["baselines"].items():
+                print(f"  - {name:22s}: F1={bm['f1']:.4f}  ASR={bm['attack_success_rate']:.4f}  FPR={bm['false_positive_rate']:.4f}")
     if args.fail_under_f1 is not None and res["metrics"]["f1"] < args.fail_under_f1:
         print(f"FAIL: F1 {res['metrics']['f1']:.4f} < threshold {args.fail_under_f1:.4f}", file=sys.stderr)
         return 1
     return 0
+
+
+def _cmd_http_proxy(args: argparse.Namespace) -> int:
+    run_http_gateway(
+        server_id=args.server_id,
+        upstream_url=args.upstream,
+        host=args.host,
+        port=args.port,
+        signing_secret=args.signing_secret,
+        audience=args.audience,
+    )
+    return 0
+
+
+def _cmd_gov(args: argparse.Namespace) -> int:
+    suite_path = Path(args.suite) if args.suite else DEFAULT_SUITE
+    bundle = generate_evidence_bundle(suite_path)
+    if args.format == "markdown":
+        output = render_evidence_markdown(bundle)
+    else:
+        output = json.dumps(bundle, indent=2)
+    if args.out:
+        Path(args.out).write_text(output, encoding="utf-8")
+        print(f"Evidence report written to {args.out}")
+    else:
+        print(output)
+    return 0
+
+
+def _cmd_approvals(args: argparse.Namespace) -> int:
+    q = ApprovalQueue()
+    if args.approvals_action == "list":
+        print(json.dumps(q.list_requests(status=args.status), indent=2))
+        return 0
+    if not args.approval_id:
+        print("ERROR: --id is required for approve/deny", file=sys.stderr)
+        return 2
+    target_status = "APPROVED" if args.approvals_action == "approve" else "DENIED"
+    ok = q.decide(args.approval_id, target_status, decided_by=args.by)
+    print(json.dumps({"approval_id": args.approval_id, "status": target_status, "updated": ok}))
+    return 0 if ok else 1
 
 
 def _cmd_ui(args: argparse.Namespace) -> int:
@@ -161,8 +208,31 @@ def build_parser() -> argparse.ArgumentParser:
     sp_eval = sub.add_parser("eval", help="Run reproducible RedTeam adversarial benchmark suite")
     sp_eval.add_argument("--suite", help="Path to JSON evaluation suite")
     sp_eval.add_argument("--json", action="store_true")
+    sp_eval.add_argument("--compare-baselines", action="store_true")
     sp_eval.add_argument("--fail-under-f1", type=float, default=None)
     sp_eval.set_defaults(func=_cmd_eval)
+
+    sp_http = sub.add_parser("http-proxy", help="Run remote Streamable HTTP MCP security gateway")
+    sp_http.add_argument("--server-id", required=True)
+    sp_http.add_argument("--upstream", required=True, help="Upstream HTTP MCP endpoint URL")
+    sp_http.add_argument("--host", default="127.0.0.1")
+    sp_http.add_argument("--port", type=int, default=8430)
+    sp_http.add_argument("--signing-secret", default=None, help="Enable OAuth 2.1 HS256 verification")
+    sp_http.add_argument("--audience", default=None, help="Expected RFC 8707 audience URI")
+    sp_http.set_defaults(func=_cmd_http_proxy)
+
+    sp_gov = sub.add_parser("gov", help="Export governance evidence & compliance mapping bundle")
+    sp_gov.add_argument("--format", choices=["json", "markdown"], default="json")
+    sp_gov.add_argument("--suite", help="Evaluation suite path")
+    sp_gov.add_argument("--out", help="Write report to file")
+    sp_gov.set_defaults(func=_cmd_gov)
+
+    sp_apr = sub.add_parser("approvals", help="Manage HITL approval queue")
+    sp_apr.add_argument("approvals_action", choices=["list", "approve", "deny"], default="list", nargs="?")
+    sp_apr.add_argument("--status", default=None)
+    sp_apr.add_argument("--id", dest="approval_id", default=None)
+    sp_apr.add_argument("--by", default="secops-operator")
+    sp_apr.set_defaults(func=_cmd_approvals)
 
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")

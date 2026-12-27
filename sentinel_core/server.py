@@ -11,13 +11,14 @@ from urllib.parse import urlparse
 
 from .audit import AuditLedger
 from .eval_harness import run_evaluation_suite
+from .governance import ApprovalQueue, generate_evidence_bundle
 from .graph import build_quantai_reference_graph
 from .pinning import ManifestPinStore
 from .scanner import scan_local_clients
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_INDEX = REPO_ROOT / "web" / "index.html"
-DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v1.json"
+DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
 
 
 class SentinelAPIHandler(BaseHTTPRequestHandler):
@@ -72,7 +73,15 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/eval":
-            self._send_json(run_evaluation_suite(DEFAULT_SUITE))
+            self._send_json(run_evaluation_suite(DEFAULT_SUITE, compare_baselines=True))
+            return
+
+        if path == "/api/governance/report":
+            self._send_json(generate_evidence_bundle(DEFAULT_SUITE))
+            return
+
+        if path == "/api/approvals":
+            self._send_json({"approvals": ApprovalQueue().list_requests(limit=50)})
             return
 
         if path == "/api/overview":
