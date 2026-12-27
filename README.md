@@ -23,7 +23,11 @@ MCP Sentinel sits between AI hosts (**Claude Desktop, Claude Code, Cursor, VS Co
 | **Tamper-Evident Audit** | `sentinel_core/audit.py` | ✅ Live | SQLite-backed append-only **SHA-256 hash-chained** audit ledger with built-in integrity verification (`sentinel audit verify`). |
 | **Sentinel Graph + RBCO** | `sentinel_core/graph.py` | ✅ Live | Typed property graph (`Agent`, `MCPServer`, `Tool`, `Credential`, `DataSource`), shortest attack-path discovery, blast-radius estimation, and **RBCO distributionally robust minimal-utility-loss policy cut optimizer**. |
 | **Sentinel RedTeam** | `sentinel_core/eval_harness.py` | ✅ Live | Reproducible adversarial evaluation harness measuring **ASR, FPR, Precision, Recall, and F1** over labeled benign & malicious MCP scenarios (`eval/suites/mcp_attacks_v1.json`). |
-| **Command Center UI** | `sentinel_core/server.py` + `web/` | ✅ Live | Obsidian dark-mode (with Light Mode parity) control plane displaying live security events, interactive Sentinel Graph, MCP Intelligence directory & pin status, and Execution Trace Inspector. |
+| **Sentinel Gateway (HTTP + OAuth 2.1)** | `sentinel_core/http_gateway.py` + `auth.py` + `ratelimit.py` | ✅ Live | Remote Streamable HTTP gateway enforcing **OAuth 2.1 + mandatory RFC 8707 audience binding**, RFC 9728 metadata discovery, token-bucket rate limiting & emergency kill switches. |
+| **Behavioral Drift Monitor** | `sentinel_core/behavioral.py` | ✅ Live | Online Welford z-score fingerprinting over payload size, Shannon entropy, and error rates to detect silent server-side rug pulls even with identical manifests. |
+| **Sentinel Governance & HITL** | `sentinel_core/governance.py` | ✅ Live | SQLite HITL approval queue, readiness mappings (NIST AI RMF, OWASP LLM Top 10, SOC 2, ISO 27001, EU AI Act) & JSON/Markdown evidence report exporter. |
+| **Kubernetes Helm Chart** | `deploy/helm/mcp-sentinel/` | ✅ Live | Non-root, read-only rootfs Deployment with default-deny egress NetworkPolicy. |
+| **Command Center UI** | `sentinel_core/server.py` + `web/` | ✅ Live | Obsidian dark-mode (with Light Mode parity) control plane displaying live security events, interactive Sentinel Graph, MCP Intelligence directory & pin status, RedTeam baseline comparisons, Governance mappings, and Execution Trace Inspector. |
 
 ---
 

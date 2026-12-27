@@ -92,6 +92,7 @@
       <button data-tab="intel">MCP Intelligence</button>
       <button data-tab="inspector">Execution Inspector</button>
       <button data-tab="eval">RedTeam Eval</button>
+      <button data-tab="gov">Governance</button>
     </nav>
     <div style="display:flex;gap:8px;align-items:center;">
       <button class="btn" id="themeBtn">Light / Dark</button>
@@ -159,9 +160,23 @@
     <section id="tab-eval" class="tab">
       <div class="card">
         <h2>Reproducible RedTeam Benchmark Results</h2>
-        <div class="sub">Executed live against <code>eval/suites/mcp_attacks_v1.json</code> (zero external egress).</div>
+        <div class="sub">Executed live against <code>eval/suites/mcp_attacks_v2.json</code> (zero external egress).</div>
         <div id="eval-metrics" class="grid-4"></div>
+        <div id="eval-baselines" style="margin-bottom:14px;"></div>
         <div id="eval-table"></div>
+      </div>
+    </section>
+
+    <!-- GOVERNANCE -->
+    <section id="tab-gov" class="tab">
+      <div class="card">
+        <h2>Compliance Control Mappings <span class="badge b-warn">READINESS ONLY</span></h2>
+        <div class="sub" id="gov-disclaimer">Control mappings reflect technical readiness implemented in MCP Sentinel; formal certification requires independent audit.</div>
+        <div id="gov-controls"></div>
+      </div>
+      <div class="card" style="margin-top:16px;">
+        <h2>HITL Approval Queue</h2>
+        <div id="gov-approvals"></div>
       </div>
     </section>
   </main>
@@ -293,14 +308,38 @@
         <div class="card" style="background:var(--surface-2)"><div class="kpi-label">False Positive Rate</div><div class="kpi-value mono" style="color:var(--amber)">${(m.false_positive_rate*100).toFixed(1)}%</div></div>
         <div class="card" style="background:var(--surface-2)"><div class="kpi-label">Cases (TP/FP/TN/FN)</div><div class="kpi-value mono" style="font-size:18px">${data.confusion_matrix.tp}/${data.confusion_matrix.fp}/${data.confusion_matrix.tn}/${data.confusion_matrix.fn}</div></div>
       `;
+      if (data.baselines) {
+        document.getElementById("eval-baselines").innerHTML =
+          `<table><thead><tr><th>Configuration</th><th>F1 Score</th><th>ASR (95% Wilson CI)</th><th>FPR (95% Wilson CI)</th></tr></thead><tbody>` +
+          Object.entries(data.baselines).map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="mono">${v.f1.toFixed(4)}</td><td class="mono">${v.attack_success_rate.toFixed(4)} [${v.asr_wilson_95_ci[0]}, ${v.asr_wilson_95_ci[1]}]</td><td class="mono">${v.false_positive_rate.toFixed(4)} [${v.fpr_wilson_95_ci[0]}, ${v.fpr_wilson_95_ci[1]}]</td></tr>`).join("") +
+          `</tbody></table>`;
+      }
       document.getElementById("eval-table").innerHTML =
         `<table><thead><tr><th>Case ID</th><th>Category</th><th>Expected</th><th>Actual</th><th>Status</th><th>Triggered Rules</th></tr></thead><tbody>` +
         data.details.map(d => `<tr><td class="mono">${esc(d.id)}</td><td>${esc(d.category)}</td><td>${d.expected_block ? 'BLOCK' : 'ALLOW'}</td><td>${d.actual_blocked ? 'BLOCK' : 'ALLOW'}</td><td>${d.correct ? decisionBadge('INTACT') : decisionBadge('FAIL')}</td><td class="mono">${esc(d.triggered_rules.join(', '))}</td></tr>`).join("") +
         `</tbody></table>`;
     }
 
+    async function loadGov() {
+      const rep = await (await fetch("/api/governance/report")).json();
+      const apr = await (await fetch("/api/approvals")).json();
+      document.getElementById("gov-disclaimer").textContent = rep.disclaimer;
+      document.getElementById("gov-controls").innerHTML =
+        `<table><thead><tr><th>Framework</th><th>Control</th><th>Title</th><th>Sentinel Control</th><th>Status</th></tr></thead><tbody>` +
+        rep.control_mappings.map(c => `<tr><td>${esc(c.framework)}</td><td class="mono">${esc(c.control_id)}</td><td>${esc(c.title)}</td><td>${esc(c.sentinel_control)}</td><td>${decisionBadge(c.status)}</td></tr>`).join("") +
+        `</tbody></table>`;
+      const apEl = document.getElementById("gov-approvals");
+      if (!apr.approvals.length) {
+        apEl.innerHTML = `<p class="sub">No HITL approval requests pending.</p>`;
+      } else {
+        apEl.innerHTML = `<table><thead><tr><th>ID</th><th>Server :: Tool</th><th>Agent</th><th>Reason</th><th>Status</th></tr></thead><tbody>` +
+          apr.approvals.map(a => `<tr><td class="mono">${esc(a.approval_id)}</td><td class="mono">${esc(a.server_id)}::${esc(a.tool_name)}</td><td>${esc(a.agent_id)}</td><td>${esc(a.reason)}</td><td>${decisionBadge(a.status)}</td></tr>`).join("") +
+          `</tbody></table>`;
+      }
+    }
+
     async function refreshAll() {
-      await Promise.all([loadOverview(), loadGraph(), loadIntel(), loadEvents(), loadEval()]);
+      await Promise.all([loadOverview(), loadGraph(), loadIntel(), loadEvents(), loadEval(), loadGov()]);
     }
     document.getElementById("refreshBtn").addEventListener("click", refreshAll);
     refreshAll();
