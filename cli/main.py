@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+from sentinel_core.adaptive_redteam import run_adaptive_robustness_eval
 from sentinel_core.audit import AuditLedger
 from sentinel_core.eval_harness import run_evaluation_suite
 from sentinel_core.gateway import run_stdio_proxy
@@ -18,6 +19,7 @@ from sentinel_core.mcp_probe import probe_stdio_server
 from sentinel_core.pinning import ManifestPinStore
 from sentinel_core.scanner import scan_local_clients
 from sentinel_core.server import run_server
+from sentinel_core.supply_chain import generate_sbom
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
@@ -186,6 +188,23 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     return 1 if (args.fail_on_high and high > 0) else 0
 
 
+def _cmd_sbom(args: argparse.Namespace) -> int:
+    sbom = generate_sbom(Path(args.path))
+    out = json.dumps(sbom, indent=2)
+    if args.out:
+        Path(args.out).write_text(out, encoding="utf-8")
+        print(f"SBOM written to {args.out}")
+    else:
+        print(out)
+    return 1 if (args.fail_on_high and (sbom["summary"]["critical"] > 0 or sbom["summary"]["high"] > 0)) else 0
+
+
+def _cmd_redteam_fuzz(args: argparse.Namespace) -> int:
+    res = run_adaptive_robustness_eval()
+    print(json.dumps(res, indent=2))
+    return 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     run_server(host=args.host, port=args.port)
     return 0
@@ -262,6 +281,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp_probe.add_argument("--fail-on-high", action="store_true")
     sp_probe.add_argument("upstream", nargs=argparse.REMAINDER, help="MCP server command after '--'")
     sp_probe.set_defaults(func=_cmd_probe)
+
+    sp_sbom = sub.add_parser("sbom", help="Generate CycloneDX 1.5 SBOM & audit supply-chain risks")
+    sp_sbom.add_argument("--path", default=".", help="Directory containing package.json / requirements.txt")
+    sp_sbom.add_argument("--out", default=None, help="Output JSON file path")
+    sp_sbom.add_argument("--fail-on-high", action="store_true")
+    sp_sbom.set_defaults(func=_cmd_sbom)
+
+    sp_fuzz = sub.add_parser("redteam-fuzz", help="Run adaptive distribution-shift RedTeam mutations")
+    sp_fuzz.set_defaults(func=_cmd_redteam_fuzz)
 
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")
