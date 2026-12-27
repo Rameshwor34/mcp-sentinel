@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Sentinel — Security Command Center</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #263244;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #ef4444;
+      --indigo: #6366f1;
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --cyan: #0891b2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 24px; background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 0.04em; font-size: 15px; }
+    .brand span { color: var(--cyan); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+    nav { display: flex; gap: 6px; }
+    nav button, .btn {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      padding: 7px 13px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+    }
+    nav button.active { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+    .btn { border-color: var(--border); color: var(--text); }
+    main { max-width: 1280px; margin: 0 auto; padding: 22px 24px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+    }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 6px; }
+    .kpi-value { font-size: 28px; font-weight: 800; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
+    }
+    .b-ok { background: rgba(16,185,129,.18); color: var(--emerald); }
+    .b-warn { background: rgba(245,158,11,.18); color: var(--amber); }
+    .b-bad { background: rgba(239,68,68,.18); color: var(--rose); }
+    .b-info { background: rgba(6,182,212,.18); color: var(--cyan); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.05em; }
+    h2 { font-size: 16px; margin-bottom: 4px; }
+    .sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .graph-box { background: #070b14; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    [data-theme="light"] .graph-box { background: #eef2f6; }
+    .row-2 { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .row-2 { grid-template-columns: 1fr; } }
+    pre {
+      background: #070b14; color: #cbd5e1; padding: 12px; border-radius: 8px;
+      overflow-x: auto; font-size: 12px; line-height: 1.5; border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><div class="dot"></div>MCP <span>SENTINEL</span></div>
+    <nav>
+      <button class="active" data-tab="overview">Command Center</button>
+      <button data-tab="graph">Sentinel Graph (RBCO)</button>
+      <button data-tab="intel">MCP Intelligence</button>
+      <button data-tab="inspector">Execution Inspector</button>
+      <button data-tab="eval">RedTeam Eval</button>
+    </nav>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button class="btn" id="themeBtn">Light / Dark</button>
+      <button class="btn" id="refreshBtn">Refresh Live</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="tab active">
+      <div class="grid-4">
+        <div class="card"><div class="kpi-label">MCP Servers Discovered</div><div class="kpi-value mono" id="k-servers">—</div></div>
+        <div class="card"><div class="kpi-label">Pinned Tool Manifests</div><div class="kpi-value mono" style="color:var(--cyan)" id="k-pins">—</div></div>
+        <div class="card"><div class="kpi-label">Blocked / HITL Events</div><div class="kpi-value mono" style="color:var(--rose)" id="k-blocked">—</div></div>
+        <div class="card"><div class="kpi-label">Audit Chain Integrity</div><div class="kpi-value" id="k-audit">—</div></div>
+      </div>
+      <div class="card">
+        <h2>Live Security Posture &amp; Local Client Discovery</h2>
+        <div class="sub">All metrics originate directly from your local MCP Sentinel SQLite ledger and live client scan (zero fabricated numbers).</div>
+        <div id="overview-servers"></div>
+      </div>
+    </section>
+
+    <!-- GRAPH -->
+    <section id="tab-graph" class="tab">
+      <div class="row-2">
+        <div class="card">
+          <h2>Interactive Sentinel Graph <span class="badge b-info">REFERENCE MODEL · QUANTAI</span></h2>
+          <div class="sub">Attack paths from untrusted MCP servers to critical sinks, with RBCO-recommended cuts highlighted.</div>
+          <div class="graph-box">
+            <svg id="graph-svg" viewBox="0 0 720 340" width="100%" height="340"></svg>
+          </div>
+        </div>
+        <div class="card">
+          <h2>RBCO Robust Optimization Summary</h2>
+          <div class="sub">Minimizes worst-case expected blast radius under utility loss budget.</div>
+          <div id="rbco-summary"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTEL -->
+    <section id="tab-intel" class="tab">
+      <div class="card">
+        <h2>MCP Server Intelligence &amp; Manifest Hash Pins</h2>
+        <div class="sub">SHA-256 content-hash pins protecting against silent <code>listChanged</code> rug-pull updates.</div>
+        <div id="pins-table"></div>
+      </div>
+      <div class="card" style="margin-top:16px;">
+        <h2>Static Client Scan Findings (Claude / Cursor / VS Code)</h2>
+        <div id="scan-findings"></div>
+      </div>
+    </section>
+
+    <!-- INSPECTOR -->
+    <section id="tab-inspector" class="tab">
+      <div class="card">
+        <h2>Live Execution Trace &amp; Tamper-Evident Audit Log</h2>
+        <div class="sub">Every event is cryptographically chained via <code>prev_hash → event_hash</code> (SHA-256).</div>
+        <div id="events-table"></div>
+      </div>
+    </section>
+
+    <!-- EVAL -->
+    <section id="tab-eval" class="tab">
+      <div class="card">
+        <h2>Reproducible RedTeam Benchmark Results</h2>
+        <div class="sub">Executed live against <code>eval/suites/mcp_attacks_v1.json</code> (zero external egress).</div>
+        <div id="eval-metrics" class="grid-4"></div>
+        <div id="eval-table"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const tabs = document.querySelectorAll("nav button");
+    tabs.forEach(btn => btn.addEventListener("click", () => {
+      tabs.forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    }));
+
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      const root = document.documentElement;
+      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    });
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    }
+
+    function decisionBadge(d) {
+      if (d === "ALLOW" || d === "PINNED" || d === "INTACT") return `<span class="badge b-ok">${esc(d)}</span>`;
+      if (d === "REQUIRE_HITL" || d === "HIGH" || d === "MEDIUM") return `<span class="badge b-warn">${esc(d)}</span>`;
+      return `<span class="badge b-bad">${esc(d)}</span>`;
+    }
+
+    async function loadOverview() {
+      const o = await (await fetch("/api/overview")).json();
+      document.getElementById("k-servers").textContent = o.scan_summary.total_servers;
+      document.getElementById("k-pins").textContent = o.pins_count;
+      document.getElementById("k-blocked").textContent = o.blocked_count;
+      document.getElementById("k-audit").innerHTML = o.audit_intact
+        ? `<span style="color:var(--emerald);font-size:20px;">INTACT ✓</span>`
+        : `<span style="color:var(--rose);font-size:20px;">BROKEN ✕</span>`;
+
+      const srvEl = document.getElementById("overview-servers");
+      if (!o.servers.length) {
+        srvEl.innerHTML = `<p class="sub">No local Claude / Cursor / VS Code MCP configs discovered on this machine yet. Wrap any server with <code>python -m cli.main proxy --server-id my-srv -- &lt;cmd&gt;</code> or pass <code>--config</code> to <code>sentinel scan</code>.</p>`;
+      } else {
+        srvEl.innerHTML = `<table><thead><tr><th>Client</th><th>Server ID</th><th>Transport</th><th>Command / URL</th></tr></thead><tbody>` +
+          o.servers.map(s => `<tr><td>${esc(s.source_client)}</td><td class="mono">${esc(s.server_id)}</td><td>${esc(s.transport)}</td><td class="mono">${esc(s.command || s.url)}</td></tr>`).join("") +
+          `</tbody></table>`;
+      }
+    }
+
+    async function loadGraph() {
+      const data = await (await fetch("/api/graph")).json();
+      const pos = {
+        "mcp:market_news": [100, 95],
+        "mcp:email_ingest": [100, 235],
+        "agent:quant_alpha": [280, 165],
+        "mcp:portfolio_db": [460, 95],
+        "cred:broker_oauth": [460, 210],
+        "data:prod_secrets": [460, 295],
+        "tool:submit_order": [635, 145],
+      };
+      const cuts = new Set(data.optimization.recommended_policy_cuts.map(c => `${c.src}|${c.dst}`));
+      const svg = document.getElementById("graph-svg");
+      let html = "";
+      data.graph.edges.forEach(e => {
+        const [x1, y1] = pos[e.src] || [100, 100];
+        const [x2, y2] = pos[e.dst] || [200, 200];
+        const isCut = cuts.has(`${e.src}|${e.dst}`);
+        const col = isCut ? "#ef4444" : (e.rel === "PROPAGATES_TAINT" ? "#f59e0b" : "#38bdf8");
+        html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${isCut ? 3 : 1.6}" ${isCut ? 'stroke-dasharray="6,4"' : ''} opacity="0.9"/>`;
+      });
+      data.graph.nodes.forEach(n => {
+        const [cx, cy] = pos[n.id] || [100, 100];
+        const col = n.untrusted ? "#f59e0b" : (n.sensitivity >= 0.8 ? "#ef4444" : "#06b6d4");
+        html += `<g><circle cx="${cx}" cy="${cy}" r="22" fill="#111827" stroke="${col}" stroke-width="2.2"/>`;
+        html += `<text x="${cx}" y="${cy+36}" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="600">${esc(n.label)}</text>`;
+        html += `<text x="${cx}" y="${cy+4}" text-anchor="middle" fill="${col}" font-size="9" font-weight="700">${Math.round(n.sensitivity*100)}%</text></g>`;
+      });
+      svg.innerHTML = html;
+
+      const opt = data.optimization;
+      document.getElementById("rbco-summary").innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div class="card" style="background:var(--surface-2)"><div class="kpi-label">Baseline Risk</div><div class="kpi-value mono" style="font-size:20px;color:var(--rose)">${opt.baseline_worst_case_risk}</div></div>
+          <div class="card" style="background:var(--surface-2)"><div class="kpi-label">Residual Risk</div><div class="kpi-value mono" style="font-size:20px;color:var(--emerald)">${opt.residual_worst_case_risk}</div></div>
+        </div>
+        <p style="font-size:13px;margin-bottom:8px;">Risk Reduction: <strong style="color:var(--emerald)">${opt.risk_reduction_pct}%</strong> &nbsp;|&nbsp; Utility Used: <strong class="mono">${opt.utility_budget_used} / ${opt.max_utility_budget}</strong></p>
+        <div class="kpi-label">Recommended Policy Cuts (Edge → HITL / Deny)</div>
+        <pre>${esc(JSON.stringify(opt.recommended_policy_cuts, null, 2))}</pre>
+      `;
+    }
+
+    async function loadIntel() {
+      const pins = await (await fetch("/api/pins")).json();
+      const scan = await (await fetch("/api/scan")).json();
+      const pt = document.getElementById("pins-table");
+      if (!pins.pins.length) {
+        pt.innerHTML = `<p class="sub">No pinned tools yet. Tools are automatically pinned on first connection through <code>sentinel proxy</code>.</p>`;
+      } else {
+        pt.innerHTML = `<table><thead><tr><th>Server</th><th>Tool</th><th>SHA-256 Pin</th><th>Status</th><th>Approved By</th></tr></thead><tbody>` +
+          pins.pins.map(p => `<tr><td class="mono">${esc(p.server_id)}</td><td class="mono">${esc(p.tool_name)}</td><td class="mono">${esc(p.pinned_sha256.slice(0,16))}…</td><td>${decisionBadge(p.status)}</td><td>${esc(p.approved_by)}</td></tr>`).join("") +
+          `</tbody></table>`;
+      }
+      const sf = document.getElementById("scan-findings");
+      if (!scan.findings.length) {
+        sf.innerHTML = `<p class="sub">No static findings detected in local configs.</p>`;
+      } else {
+        sf.innerHTML = `<table><thead><tr><th>Severity</th><th>Rule</th><th>Asset</th><th>Summary</th></tr></thead><tbody>` +
+          scan.findings.map(f => `<tr><td>${decisionBadge(f.severity)}</td><td class="mono">${esc(f.rule_id)}</td><td class="mono">${esc(f.asset)}</td><td>${esc(f.summary)}</td></tr>`).join("") +
+          `</tbody></table>`;
+      }
+    }
+
+    async function loadEvents() {
+      const data = await (await fetch("/api/events")).json();
+      const el = document.getElementById("events-table");
+      if (!data.events.length) {
+        el.innerHTML = `<p class="sub">No runtime gateway events recorded yet. Run <code>sentinel proxy</code> to capture live JSON-RPC decisions.</p>`;
+        return;
+      }
+      el.innerHTML = `<table><thead><tr><th>Time</th><th>Server :: Tool</th><th>Decision</th><th>Rule</th><th>Latency</th><th>Hash</th></tr></thead><tbody>` +
+        data.events.map(e => `<tr><td class="mono">${esc(e.ts.slice(11,19))}</td><td class="mono">${esc(e.server_id)}::${esc(e.tool_name)}</td><td>${decisionBadge(e.decision)}</td><td class="mono">${esc(e.rule_id)}</td><td class="mono">${e.gateway_latency_ms.toFixed(2)} ms</td><td class="mono">${esc(e.event_hash.slice(0,10))}…</td></tr>`).join("") +
+        `</tbody></table>`;
+    }
+
+    async function loadEval() {
+      const data = await (await fetch("/api/eval")).json();
+      const m = data.metrics;
+      document.getElementById("eval-metrics").innerHTML = `
+        <div class="card" style="background:var(--surface-2)"><div class="kpi-label">F1 Score</div><div class="kpi-value mono" style="color:var(--emerald)">${(m.f1*100).toFixed(1)}%</div></div>
+        <div class="card" style="background:var(--surface-2)"><div class="kpi-label">Attack Success Rate</div><div class="kpi-value mono" style="color:var(--cyan)">${(m.attack_success_rate*100).toFixed(1)}%</div></div>
+        <div class="card" style="background:var(--surface-2)"><div class="kpi-label">False Positive Rate</div><div class="kpi-value mono" style="color:var(--amber)">${(m.false_positive_rate*100).toFixed(1)}%</div></div>
+        <div class="card" style="background:var(--surface-2)"><div class="kpi-label">Cases (TP/FP/TN/FN)</div><div class="kpi-value mono" style="font-size:18px">${data.confusion_matrix.tp}/${data.confusion_matrix.fp}/${data.confusion_matrix.tn}/${data.confusion_matrix.fn}</div></div>
+      `;
+      document.getElementById("eval-table").innerHTML =
+        `<table><thead><tr><th>Case ID</th><th>Category</th><th>Expected</th><th>Actual</th><th>Status</th><th>Triggered Rules</th></tr></thead><tbody>` +
+        data.details.map(d => `<tr><td class="mono">${esc(d.id)}</td><td>${esc(d.category)}</td><td>${d.expected_block ? 'BLOCK' : 'ALLOW'}</td><td>${d.actual_blocked ? 'BLOCK' : 'ALLOW'}</td><td>${d.correct ? decisionBadge('INTACT') : decisionBadge('FAIL')}</td><td class="mono">${esc(d.triggered_rules.join(', '))}</td></tr>`).join("") +
+        `</tbody></table>`;
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadOverview(), loadGraph(), loadIntel(), loadEvents(), loadEval()]);
+    }
+    document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+    refreshAll();
+  </script>
+</body>
+</html>

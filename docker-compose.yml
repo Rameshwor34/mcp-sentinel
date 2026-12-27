@@ -1,0 +1,14 @@
+services:
+  mcp-sentinel:
+    build: .
+    container_name: mcp-sentinel
+    ports:
+      - "127.0.0.1:8420:8420"
+    environment:
+      - MCP_SENTINEL_DB=/data/sentinel.db
+    volumes:
+      - sentinel_data:/data
+    restart: unless-stopped
+
+volumes:
+  sentinel_data:

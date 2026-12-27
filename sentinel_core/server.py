@@ -1,0 +1,112 @@
+"""Zero-dependency HTTP Control Plane API + Command Center UI server."""
+
+from __future__ import annotations
+
+import json
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict
+from urllib.parse import urlparse
+
+from .audit import AuditLedger
+from .eval_harness import run_evaluation_suite
+from .graph import build_quantai_reference_graph
+from .pinning import ManifestPinStore
+from .scanner import scan_local_clients
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WEB_INDEX = REPO_ROOT / "web" / "index.html"
+DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v1.json"
+
+
+class SentinelAPIHandler(BaseHTTPRequestHandler):
+    def _send_json(self, payload: Dict[str, Any] | list, status: int = 200) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+
+        if path == "/" or path == "/index.html":
+            html = WEB_INDEX.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+            return
+
+        if path == "/api/health":
+            self._send_json({"status": "ok", "service": "mcp-sentinel"})
+            return
+
+        if path == "/api/scan":
+            self._send_json(scan_local_clients())
+            return
+
+        if path == "/api/events":
+            ledger = AuditLedger()
+            self._send_json({"events": ledger.list_events(limit=100)})
+            return
+
+        if path == "/api/audit/verify":
+            ledger = AuditLedger()
+            self._send_json(ledger.verify_chain().to_dict())
+            return
+
+        if path == "/api/pins":
+            store = ManifestPinStore()
+            self._send_json({"pins": store.list_pins(), "drifts": store.list_drifts(limit=50)})
+            return
+
+        if path == "/api/graph":
+            g = build_quantai_reference_graph()
+            opt = g.optimize_rbco_intervention()
+            self._send_json({"graph": g.to_dict(), "optimization": opt, "data_label": "REFERENCE_MODEL"})
+            return
+
+        if path == "/api/eval":
+            self._send_json(run_evaluation_suite(DEFAULT_SUITE))
+            return
+
+        if path == "/api/overview":
+            ledger = AuditLedger()
+            pins = ManifestPinStore()
+            scan = scan_local_clients()
+            events = ledger.list_events(limit=25)
+            audit_check = ledger.verify_chain().to_dict()
+            self._send_json(
+                {
+                    "scan_summary": scan["summary"],
+                    "servers": scan["servers"],
+                    "pins_count": len(pins.list_pins()),
+                    "drifts_count": len(pins.list_drifts(limit=100)),
+                    "events_count": audit_check["total_events"],
+                    "audit_intact": audit_check["valid"],
+                    "recent_events": events,
+                    "blocked_count": sum(1 for e in events if e["decision"] in ("DENY", "REQUIRE_HITL")),
+                }
+            )
+            return
+
+        self._send_json({"error": "Not found"}, status=404)
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        return  # Keep console clean
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8420) -> None:
+    httpd = ThreadingHTTPServer((host, port), SentinelAPIHandler)
+    print(f"MCP Sentinel Command Center running at http://{host}:{port}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down MCP Sentinel Command Center.")
+    finally:
+        httpd.server_close()

@@ -1,0 +1,107 @@
+# MCP Sentinel
+
+**The Zero-Trust Security, Intelligence and Governance Platform for the Agentic AI Economy**
+
+[![CI](https://github.com/Rameshwor34/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Rameshwor34/mcp-sentinel/actions)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-cyan.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)](pyproject.toml)
+
+MCP Sentinel sits between AI hosts (**Claude Desktop, Claude Code, Cursor, VS Code, custom agentic pipelines**) and external **Model Context Protocol (MCP)** servers to provide deterministic runtime protection, cryptographic manifest pinning, taint-flow tracking, graph-based RBCO risk optimization, and tamper-evident governance.
+
+> 📄 **Full Enterprise Blueprint:** See [docs/MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf](docs/MCP_Sentinel_Enterprise_Blueprint_10_Page.pdf)
+
+---
+
+## Key Capabilities (Implemented in This Release)
+
+| Subsystem | Module | Status | What It Does |
+| :--- | :--- | :--- | :--- |
+| **Sentinel Scan** | `sentinel_core/scanner.py` | ✅ Live | Auto-discovers Claude Desktop, Claude Code, Cursor & VS Code MCP configs; detects tool poisoning, hidden Unicode/HTML instructions, cross-server tool shadowing, excessive permissions & hardcoded credentials. |
+| **Manifest Pinning** | `sentinel_core/pinning.py` | ✅ Live | SHA-256 cryptographic pinning of complete tool manifests (`name`, `description`, `inputSchema`). Instantly detects silent `listChanged` **rug-pull updates**. |
+| **Sentinel Gateway** | `sentinel_core/gateway.py` | ✅ Live | Protocol-aware `stdio` JSON-RPC proxy enforcing default-deny policies, manifest hash pinning, inline DLP redaction, taint-label propagation, and HITL gating for irreversible actions (e.g., QuantAI financial caps). |
+| **Sentinel Identity & Policy** | `sentinel_core/policy.py` + `policies/` | ✅ Live | Deterministic policy evaluator mirroring OPA/Rego (`policies/base/default_deny.rego` & `policies/packs/financial/quantai_guard.rego`) with `ALLOW`, `DENY`, and `REQUIRE_HITL` decisions. |
+| **Tamper-Evident Audit** | `sentinel_core/audit.py` | ✅ Live | SQLite-backed append-only **SHA-256 hash-chained** audit ledger with built-in integrity verification (`sentinel audit verify`). |
+| **Sentinel Graph + RBCO** | `sentinel_core/graph.py` | ✅ Live | Typed property graph (`Agent`, `MCPServer`, `Tool`, `Credential`, `DataSource`), shortest attack-path discovery, blast-radius estimation, and **RBCO distributionally robust minimal-utility-loss policy cut optimizer**. |
+| **Sentinel RedTeam** | `sentinel_core/eval_harness.py` | ✅ Live | Reproducible adversarial evaluation harness measuring **ASR, FPR, Precision, Recall, and F1** over labeled benign & malicious MCP scenarios (`eval/suites/mcp_attacks_v1.json`). |
+| **Command Center UI** | `sentinel_core/server.py` + `web/` | ✅ Live | Obsidian dark-mode (with Light Mode parity) control plane displaying live security events, interactive Sentinel Graph, MCP Intelligence directory & pin status, and Execution Trace Inspector. |
+
+---
+
+## Quickstart (Zero Mandatory External Dependencies)
+
+Runs directly on Python 3.12+ standard library.
+
+```bash
+git clone https://github.com/Rameshwor34/mcp-sentinel.git
+cd mcp-sentinel
+
+# 1. Auto-discover and scan MCP servers connected to Claude, Cursor & VS Code
+python -m cli.main scan
+
+# 2. Scan a specific Claude config file
+python -m cli.main scan --config /path/to/claude_desktop_config.json
+
+# 3. Verify tamper-evident audit chain integrity
+python -m cli.main audit verify
+
+# 4. Run Sentinel Graph attack-path & RBCO policy-cut analysis
+python -m cli.main graph
+
+# 5. Run the reproducible RedTeam adversarial benchmark suite
+python -m cli.main eval
+
+# 6. Launch the Obsidian Command Center Dashboard (http://127.0.0.1:8420)
+python -m cli.main ui
+
+# 7. Run automated unit & integration tests
+pytest -v
+```
+
+### Wrapping a Claude Desktop / Claude Code MCP Server with Sentinel Gateway
+
+Replace your direct MCP command inside `claude_desktop_config.json` or `.mcp.json` with `sentinel proxy`:
+
+```json
+{
+  "mcpServers": {
+    "filesystem-protected": {
+      "command": "python",
+      "args": [
+        "-m", "cli.main", "proxy",
+        "--server-id", "local-fs",
+        "--",
+        "npx", "-y", "@modelcontextprotocol/server-filesystem", "C:\\safe\\dir"
+      ]
+    }
+  }
+}
+```
+
+Every `tools/list` response is hash-pinned, every `tools/call` payload is checked against policy + DLP + taint tracking, and every decision is recorded in a SHA-256 hash-chained SQLite audit log.
+
+---
+
+## Repository Structure
+
+```text
+mcp-sentinel/
+├── sentinel_core/       # Zero-dependency core security engine (scanner, pinning, DLP, policy, gateway, graph/RBCO, audit, eval, UI server)
+├── cli/                 # CLI entrypoint (`sentinel scan | pin | proxy | audit | graph | eval | ui`)
+├── policies/            # Production OPA/Rego policy packs (base + financial/QuantAI)
+├── eval/suites/         # Reproducible adversarial & benign MCP evaluation corpus
+├── web/                 # Obsidian Command Center UI (Dark/Light mode)
+├── docs/                # 10-page PDF Blueprint, Architecture, Threat Model
+├── tests/               # Pytest suite covering every security invariant
+└── .github/workflows/   # Automated CI + RedTeam regression workflow
+```
+
+## Security & Scientific Integrity Commitments
+
+- **Deterministic First:** LLM/ML classifiers are advisory signals only — never the sole enforcement gate for critical operations.
+- **No Fabricated Metrics:** Every metric displayed in `sentinel eval` and the Command Center comes from actual execution telemetry or explicitly labeled sample scenarios.
+- **Authorized Testing Only:** `eval/` executes strictly against local synthetic fixtures with zero external network egress.
+- **No Unverified Compliance Claims:** Policy packs provide control mappings (NIST AI RMF, OWASP LLM Top 10, SOC 2), not formal certification.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

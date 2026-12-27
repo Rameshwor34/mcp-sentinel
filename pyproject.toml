@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-sentinel"
+version = "0.1.0"
+description = "Zero-Trust Security, Intelligence and Governance Platform for MCP Servers & AI Agents"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [{ name = "Rameshwor Poudel" }]
+dependencies = []
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115", "uvicorn>=0.30", "pydantic>=2.8"]
+graph = ["networkx>=3.3"]
+ml = ["onnxruntime>=1.19", "numpy>=1.26"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[project.scripts]
+sentinel = "cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["sentinel_core*", "cli*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
