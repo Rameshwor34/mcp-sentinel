@@ -1,0 +1,15 @@
+# Enterprise Air-Gapped Override Values for MCP Sentinel Helm Chart
+replicaCount: 3
+
+image:
+  repository: registry.internal.corp/security/mcp-sentinel
+  tag: "0.1.0@sha256:REPLACE_WITH_VERIFIED_DIGEST"
+  pullPolicy: IfNotPresent
+
+networkPolicy:
+  enabled: true
+  denyAllEgressByDefault: true
+
+telemetry:
+  phoneHome: false
+  mode: offline

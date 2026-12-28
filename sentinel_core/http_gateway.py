@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, Optional
 
 from .auth import OAuth2ResourceVerifier, build_rfc9728_metadata
+from .enterprise_audit_compliance import issue_signed_receipt
+from .enterprise_protocol import sanitize_error_message, validate_jsonrpc_frame
 from .gateway import SentinelGatewayProcessor
 from .ratelimit import KillSwitch, TokenBucketLimiter
 
@@ -31,6 +33,8 @@ def make_http_gateway_handler(
     limiter: Optional[TokenBucketLimiter] = None,
     kill_switch: Optional[KillSwitch] = None,
     upstream_sender: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
+    max_frame_bytes: int = 2_097_152,
+    receipt_secret: Optional[bytes] = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request handler class wired to the given security components."""
     rl = limiter or TokenBucketLimiter(rate_per_sec=20.0, burst=40)
@@ -49,12 +53,15 @@ def make_http_gateway_handler(
     send_fn = upstream_sender or _default_send
 
     class HttpGatewayHandler(BaseHTTPRequestHandler):
-        def _send_json(self, body: Dict[str, Any], status: int = 200) -> None:
+        def _send_json(self, body: Dict[str, Any], status: int = 200, extra_headers: Optional[Dict[str, str]] = None) -> None:
             raw = json.dumps(body).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("X-MCP-Sentinel", "enforcing")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra_headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(raw)
 
@@ -111,15 +118,33 @@ def make_http_gateway_handler(
             # 4. Parse & inspect JSON-RPC request
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+                if length > max_frame_bytes:
+                    self._send_json(
+                        {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "jsonrpc_frame_too_large"}},
+                        status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    )
+                    return
                 raw = self.rfile.read(length)
                 msg = json.loads(raw.decode("utf-8"))
+                frame_ok, frame_reason = validate_jsonrpc_frame(raw, msg, max_bytes=max_frame_bytes)
+                if not frame_ok:
+                    self._send_json(
+                        {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None, "error": {"code": -32600, "message": frame_reason}},
+                        status=400,
+                    )
+                    return
             except Exception:
                 self._send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status=400)
                 return
 
             fwd, err = processor.process_client_message(msg)
             if err is not None:
-                self._send_json(err, status=HTTPStatus.FORBIDDEN)
+                extra = (
+                    {"X-MCP-Sentinel-Receipt": issue_signed_receipt(str(msg.get("id", "none")), "DENY", receipt_secret)["signature"]}
+                    if receipt_secret
+                    else None
+                )
+                self._send_json(err, status=HTTPStatus.FORBIDDEN, extra_headers=extra)
                 return
 
             # 5. Forward to upstream & inspect response
@@ -127,13 +152,18 @@ def make_http_gateway_handler(
                 upstream_resp = send_fn(fwd or msg)
             except urllib.error.URLError as exc:
                 self._send_json(
-                    {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": f"Upstream error: {exc}"}},
+                    {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": f"Upstream error: {sanitize_error_message(str(exc))}"}},
                     status=HTTPStatus.BAD_GATEWAY,
                 )
                 return
 
             safe_resp = processor.process_server_message(upstream_resp)
-            self._send_json(safe_resp, status=200)
+            extra = (
+                {"X-MCP-Sentinel-Receipt": issue_signed_receipt(str(msg.get("id", "none")), "ALLOW", receipt_secret)["signature"]}
+                if receipt_secret
+                else None
+            )
+            self._send_json(safe_resp, status=200, extra_headers=extra)
 
         def log_message(self, fmt: str, *args: Any) -> None:
             return

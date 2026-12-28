@@ -1,0 +1,35 @@
+{
+  "title": "MCP Sentinel Enterprise Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Total Decisions",
+      "targets": [{ "expr": "sum(mcp_sentinel_decisions_total)" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Blocked Calls (DENY)",
+      "targets": [{ "expr": "sum(mcp_sentinel_decisions_total{decision=\"DENY\"})" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Decision Rate by Verdict",
+      "targets": [{ "expr": "sum by (decision) (rate(mcp_sentinel_decisions_total[5m]))" }]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "DLP Redactions & Drift Alerts",
+      "targets": [
+        { "expr": "rate(mcp_sentinel_dlp_redactions_total[5m])" },
+        { "expr": "rate(mcp_sentinel_drift_alerts_total[5m])" }
+      ]
+    }
+  ]
+}

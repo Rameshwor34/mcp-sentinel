@@ -11,6 +11,12 @@ from typing import List, Optional
 from sentinel_core.adaptive_redteam import run_adaptive_robustness_eval
 from sentinel_core.audit import AuditLedger
 from sentinel_core.bundle_signing import sign_policy_bundle, verify_policy_bundle
+from sentinel_core.enterprise_ai_sandbox import inspect_ai_payload
+from sentinel_core.enterprise_audit_compliance import generate_compliance_crosswalk
+from sentinel_core.enterprise_crypto import check_fips_algorithm
+from sentinel_core.enterprise_fleet_cloud import wrap_mcp_server_config
+from sentinel_core.enterprise_supply_threat import build_mcp_lockfile
+from sentinel_core.enterprise_ui_commercial import collect_redacted_support_bundle
 from sentinel_core.eval_harness import run_evaluation_suite
 from sentinel_core.gateway import run_stdio_proxy
 from sentinel_core.governance import ApprovalQueue, generate_evidence_bundle, render_evidence_markdown
@@ -267,6 +273,81 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_support_bundle(args: argparse.Namespace) -> int:
+    import os
+
+    env_cfg = {k: v for k, v in os.environ.items() if k.startswith("MCP_SENTINEL_")}
+    bundle = collect_redacted_support_bundle(env_cfg)
+    raw = json.dumps(bundle, indent=2)
+    if args.out:
+        Path(args.out).write_text(raw, encoding="utf-8")
+        print(f"Redacted support bundle written to {args.out}")
+    else:
+        print(raw)
+    return 0
+
+
+def _cmd_compliance(args: argparse.Namespace) -> int:
+    fws = [f.strip() for f in args.frameworks.split(",") if f.strip()] if args.frameworks else None
+    print(json.dumps(generate_compliance_crosswalk(fws), indent=2))
+    return 0
+
+
+def _cmd_lockfile(args: argparse.Namespace) -> int:
+    cfg_path = Path(args.config) if args.config else None
+    res = scan_local_clients(explicit_config=cfg_path)
+    servers = {s["server_id"]: {"transport": s["transport"], "command": s.get("command"), "url": s.get("url")} for s in res["servers"]}
+    lock = build_mcp_lockfile(servers)
+    raw = json.dumps(lock, indent=2)
+    if args.out:
+        Path(args.out).write_text(raw, encoding="utf-8")
+        print(f"Lockfile written to {args.out}")
+    else:
+        print(raw)
+    return 0
+
+
+def _cmd_wrap(args: argparse.Namespace) -> int:
+    src = Path(args.config)
+    data = json.loads(src.read_text(encoding="utf-8"))
+    servers = data.get("mcpServers", {})
+    wrapped = {}
+    for sid, entry in servers.items():
+        if "command" in entry:
+            wrapped[sid] = wrap_mcp_server_config(sid, entry["command"], list(entry.get("args", [])))
+        else:
+            wrapped[sid] = entry
+    out_obj = dict(data)
+    out_obj["mcpServers"] = wrapped
+    raw = json.dumps(out_obj, indent=2)
+    if args.out:
+        Path(args.out).write_text(raw, encoding="utf-8")
+        print(f"Wrapped MCP config written to {args.out}")
+    else:
+        print(raw)
+    return 0
+
+
+def _cmd_ai_scan(args: argparse.Namespace) -> int:
+    res = inspect_ai_payload(args.text)
+    print(json.dumps(res, indent=2))
+    return 0 if res["safe"] else 1
+
+
+def _cmd_enterprise_check(args: argparse.Namespace) -> int:
+    audit_ok = AuditLedger().verify_chain().valid
+    fips_ok, fips_reason = check_fips_algorithm("aes-256-gcm")
+    crosswalk = generate_compliance_crosswalk()
+    report = {
+        "audit_chain_valid": audit_ok,
+        "fips_baseline_ok": fips_ok,
+        "fips_reason": fips_reason,
+        "compliance_frameworks": crosswalk["frameworks_covered"],
+    }
+    print(json.dumps(report, indent=2))
+    return 0 if (audit_ok and fips_ok) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="sentinel",
@@ -377,6 +458,31 @@ def build_parser() -> argparse.ArgumentParser:
     sp_rp.add_argument("--limit", type=int, default=200)
     sp_rp.add_argument("--max-order-usd", type=float, default=50_000.0)
     sp_rp.set_defaults(func=_cmd_replay)
+
+    sp_sb = sub.add_parser("support-bundle", help="Generate redacted diagnostic support bundle JSON")
+    sp_sb.add_argument("--out", default=None)
+    sp_sb.set_defaults(func=_cmd_support_bundle)
+
+    sp_cmp = sub.add_parser("compliance", help="Export cross-framework compliance control crosswalk")
+    sp_cmp.add_argument("--frameworks", default=None, help="Comma-separated framework IDs")
+    sp_cmp.set_defaults(func=_cmd_compliance)
+
+    sp_lk = sub.add_parser("lockfile", help="Generate deterministic mcp.lock from MCP configs")
+    sp_lk.add_argument("--config", default=None)
+    sp_lk.add_argument("--out", default=None)
+    sp_lk.set_defaults(func=_cmd_lockfile)
+
+    sp_wr = sub.add_parser("wrap", help="Rewrite local mcpServers config to route through sentinel proxy")
+    sp_wr.add_argument("--config", required=True)
+    sp_wr.add_argument("--out", default=None)
+    sp_wr.set_defaults(func=_cmd_wrap)
+
+    sp_ai = sub.add_parser("ai-scan", help="Inspect text for prompt injection, SQLi, shell, path & ATLAS tags")
+    sp_ai.add_argument("--text", required=True)
+    sp_ai.set_defaults(func=_cmd_ai_scan)
+
+    sp_ec = sub.add_parser("enterprise-check", help="Run enterprise readiness self-checks (audit, FIPS, compliance)")
+    sp_ec.set_defaults(func=_cmd_enterprise_check)
 
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")

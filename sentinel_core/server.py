@@ -10,6 +10,15 @@ from typing import Any, Dict
 from urllib.parse import urlparse
 
 from .audit import AuditLedger
+from .enterprise_audit_compliance import COMPLIANCE_FRAMEWORK_CATALOG, generate_compliance_crosswalk
+from .enterprise_ui_commercial import (
+    TIER_FEATURES,
+    VULNERABILITY_SLA_HOURS,
+    aggregate_subsystem_banner,
+    build_ciso_kpi_summary,
+    collect_redacted_support_bundle,
+    security_headers_for_ui,
+)
 from .eval_harness import run_evaluation_suite
 from .governance import ApprovalQueue, generate_evidence_bundle
 from .graph import build_quantai_reference_graph
@@ -23,12 +32,17 @@ DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
 
 
 class SentinelAPIHandler(BaseHTTPRequestHandler):
+    def _apply_security_headers(self) -> None:
+        for k, v in security_headers_for_ui().items():
+            self.send_header(k, v)
+
     def _send_json(self, payload: Dict[str, Any] | list, status: int = 200) -> None:
         raw = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self._apply_security_headers()
         self.end_headers()
         self.wfile.write(raw)
 
@@ -40,12 +54,57 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(html)))
+            self._apply_security_headers()
             self.end_headers()
             self.wfile.write(html)
             return
 
-        if path == "/api/health":
+        if path in ("/api/health", "/healthz"):
             self._send_json({"status": "ok", "service": "mcp-sentinel"})
+            return
+
+        if path == "/readyz":
+            try:
+                audit_check = AuditLedger().verify_chain().to_dict()
+                ready = bool(audit_check["valid"])
+                self._send_json(
+                    {"ready": ready, "audit_chain_valid": ready, "events": audit_check["total_events"]},
+                    status=200 if ready else 503,
+                )
+            except Exception as exc:
+                self._send_json({"ready": False, "error": str(exc)}, status=503)
+            return
+
+        if path == "/api/enterprise/status":
+            audit_check = AuditLedger().verify_chain().to_dict()
+            banner = aggregate_subsystem_banner({"audit_ledger": "ok" if audit_check["valid"] else "degraded", "policy_engine": "ok", "pin_store": "ok"})
+            self._send_json(
+                {
+                    "banner": banner,
+                    "compliance_frameworks": len(COMPLIANCE_FRAMEWORK_CATALOG),
+                    "vulnerability_sla_hours": VULNERABILITY_SLA_HOURS,
+                    "tier_features": {k: sorted(v) for k, v in TIER_FEATURES.items()},
+                }
+            )
+            return
+
+        if path == "/api/compliance/crosswalk":
+            self._send_json(generate_compliance_crosswalk())
+            return
+
+        if path == "/api/ciso/kpi":
+            events = AuditLedger().list_events(limit=5000)
+            drifts = len(ManifestPinStore().list_drifts(limit=500))
+            blocked = sum(1 for e in events if e.get("decision") in ("DENY", "REQUIRE_HITL"))
+            dlp_hits = sum(1 for e in events if e.get("dlp_redacted") or "dlp" in str(e.get("reason", "")).lower())
+            self._send_json(build_ciso_kpi_summary(len(events), blocked, dlp_hits, drifts, avg_latency_ms=0.0))
+            return
+
+        if path == "/api/support-bundle":
+            import os
+
+            safe_env = {k: v for k, v in os.environ.items() if k.startswith("MCP_SENTINEL_")}
+            self._send_json(collect_redacted_support_bundle(safe_env))
             return
 
         if path == "/api/scan":

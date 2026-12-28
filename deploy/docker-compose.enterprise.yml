@@ -1,0 +1,77 @@
+# Local Enterprise Integration Stack: MCP Sentinel + PostgreSQL 16 + Redis 7 +
+# HashiCorp Vault (dev) + ClickHouse + Prometheus + Grafana.
+# NOTE: For local evaluation/staging only; replace dev Vault & passwords via Secrets Manager in prod.
+services:
+  mcp-sentinel:
+    build:
+      context: ..
+    ports:
+      - "127.0.0.1:8420:8420"
+    environment:
+      MCP_SENTINEL_DB: /data/sentinel.db
+      MCP_SENTINEL_PG_DSN: postgresql://sentinel:sentinel_dev@postgres:5432/mcp_sentinel
+      MCP_SENTINEL_REDIS_URL: redis://redis:6379/0
+      MCP_SENTINEL_VAULT_ADDR: http://vault:8200
+      MCP_SENTINEL_CLICKHOUSE_URL: http://clickhouse:8123
+    volumes:
+      - sentinel_data:/data
+    depends_on:
+      - postgres
+      - redis
+      - vault
+      - clickhouse
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mcp_sentinel
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel_dev
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./sql/001_postgresql_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  vault:
+    image: hashicorp/vault:1.17
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: sentinel-dev-root
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    cap_add: ["IPC_LOCK"]
+    ports:
+      - "127.0.0.1:8200:8200"
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    volumes:
+      - ch_data:/var/lib/clickhouse
+      - ./sql/002_clickhouse_audit.sql:/docker-entrypoint-initdb.d/002_audit.sql:ro
+    ports:
+      - "127.0.0.1:8123:8123"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  sentinel_data:
+  pg_data:
+  ch_data:

@@ -1,0 +1,97 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: mcpservers.security.mcpsentinel.io
+spec:
+  group: security.mcpsentinel.io
+  names:
+    kind: MCPServer
+    plural: mcpservers
+    singular: mcpserver
+    shortNames: ["mcps"]
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: ["transport", "ownerEmail"]
+              properties:
+                transport:
+                  type: string
+                  enum: ["stdio", "streamable_http", "sse", "websocket", "grpc"]
+                endpoint:
+                  type: string
+                ownerEmail:
+                  type: string
+                riskTier:
+                  type: string
+                  enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+                allowedEgressDomains:
+                  type: array
+                  items: { type: string }
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: sentinelpolicies.security.mcpsentinel.io
+spec:
+  group: security.mcpsentinel.io
+  names:
+    kind: SentinelPolicy
+    plural: sentinelpolicies
+    singular: sentinelpolicy
+    shortNames: ["spol"]
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: ["version", "mode"]
+              properties:
+                version: { type: string }
+                mode:
+                  type: string
+                  enum: ["shadow", "warn", "enforce"]
+                regoBundleUri: { type: string }
+                signatureKeyId: { type: string }
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: toolpins.security.mcpsentinel.io
+spec:
+  group: security.mcpsentinel.io
+  names:
+    kind: ToolPin
+    plural: toolpins
+    singular: toolpin
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: ["serverId", "toolName", "manifestSha256"]
+              properties:
+                serverId: { type: string }
+                toolName: { type: string }
+                manifestSha256:
+                  type: string
+                  pattern: "^[a-f0-9]{64}$"
