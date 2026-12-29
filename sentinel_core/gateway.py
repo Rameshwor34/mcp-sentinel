@@ -22,6 +22,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from .audit import AuditLedger
 from .dlp import redact_value
 from .egress import check_egress_policy
+from .enterprise_ai_sandbox import SpendAndLoopBreaker, inspect_ai_payload
+from .enterprise_protocol import sanitize_error_message
+from .enterprise_supply_threat import CanaryToolRegistry
 from .models import Decision, SecurityEvent, ToolManifest, utc_now_iso
 from .pinning import ManifestPinStore, compute_manifest_hash
 from .policy import PolicyEngine
@@ -41,6 +44,9 @@ class SentinelGatewayProcessor:
         policy: Optional[PolicyEngine] = None,
         auto_pin_new: bool = True,
         block_poisoned_tools: bool = True,
+        enable_ai_guard: bool = True,
+        canary_registry: Optional[CanaryToolRegistry] = None,
+        loop_breaker: Optional[SpendAndLoopBreaker] = None,
     ) -> None:
         self.server_id = server_id
         self.agent_id = agent_id
@@ -50,6 +56,9 @@ class SentinelGatewayProcessor:
         self.policy = policy or PolicyEngine()
         self.auto_pin_new = auto_pin_new
         self.block_poisoned_tools = block_poisoned_tools
+        self.enable_ai_guard = enable_ai_guard
+        self.canary_registry = canary_registry or CanaryToolRegistry()
+        self.loop_breaker = loop_breaker or SpendAndLoopBreaker(max_calls=500, max_spend_usd=100.0)
 
         self.session_tainted = False
         self.taint_sources: List[str] = []
@@ -146,6 +155,113 @@ class SentinelGatewayProcessor:
                     "data": {"event_id": event.event_id, "rule_id": "egress_ssrf_blocked"},
                 },
             }
+
+        # Runtime Canary / Honeypot tool trap (P1 alert)
+        if self.canary_registry.check_call(tool_name, self.agent_id):
+            total_ms = (time.perf_counter() - t0) * 1000
+            event = SecurityEvent(
+                event_id=f"evt_{uuid.uuid4().hex[:12]}",
+                trace_id=self.trace_id,
+                ts=utc_now_iso(),
+                agent_id=self.agent_id,
+                server_id=self.server_id,
+                tool_name=tool_name,
+                method=method,
+                decision=Decision.DENY,
+                rule_id="canary_tool_triggered",
+                reasons=[f"P1 deception canary tool '{tool_name}' invoked by {self.agent_id}"],
+                manifest_sha256=manifest_hash,
+                pinned_match=pinned_ok,
+                session_taint=list(self.taint_sources),
+                redacted_count=redacted_count,
+                args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
+                gateway_latency_ms=total_ms,
+            )
+            self.audit.append(event)
+            return None, {
+                "jsonrpc": "2.0",
+                "id": msg.get("id"),
+                "error": {
+                    "code": -32006,
+                    "message": "[MCP Sentinel DENY] (canary_tool_triggered): honeypot tool access blocked",
+                    "data": {"event_id": event.event_id, "rule_id": "canary_tool_triggered", "severity": "P1"},
+                },
+            }
+
+        # Autonomous runaway loop & spend breaker
+        budget_ok, budget_reason = self.loop_breaker.record(self.trace_id, cost_usd=0.0)
+        if not budget_ok:
+            total_ms = (time.perf_counter() - t0) * 1000
+            event = SecurityEvent(
+                event_id=f"evt_{uuid.uuid4().hex[:12]}",
+                trace_id=self.trace_id,
+                ts=utc_now_iso(),
+                agent_id=self.agent_id,
+                server_id=self.server_id,
+                tool_name=tool_name,
+                method=method,
+                decision=Decision.DENY,
+                rule_id=budget_reason,
+                reasons=[f"Session call/spend ceiling exceeded ({budget_reason})"],
+                manifest_sha256=manifest_hash,
+                pinned_match=pinned_ok,
+                session_taint=list(self.taint_sources),
+                redacted_count=redacted_count,
+                args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
+                gateway_latency_ms=total_ms,
+            )
+            self.audit.append(event)
+            return None, {
+                "jsonrpc": "2.0",
+                "id": msg.get("id"),
+                "error": {
+                    "code": -32007,
+                    "message": f"[MCP Sentinel DENY] ({budget_reason}): runaway loop blocked",
+                    "data": {"event_id": event.event_id, "rule_id": budget_reason},
+                },
+            }
+
+        # Live AI payload guard (prompt injection, SQLi, shell, XXE, LDAP, Unicode/base64 smuggling)
+        if self.enable_ai_guard and args:
+            flat_text = json.dumps(args, ensure_ascii=False)
+            ai_res = inspect_ai_payload(flat_text)
+            if not ai_res["safe"]:
+                total_ms = (time.perf_counter() - t0) * 1000
+                reasons = [f"AI guard detected: {', '.join(ai_res['findings'])}"]
+                if ai_res["atlas_techniques"]:
+                    reasons.append(f"MITRE ATLAS: {', '.join(ai_res['atlas_techniques'])}")
+                event = SecurityEvent(
+                    event_id=f"evt_{uuid.uuid4().hex[:12]}",
+                    trace_id=self.trace_id,
+                    ts=utc_now_iso(),
+                    agent_id=self.agent_id,
+                    server_id=self.server_id,
+                    tool_name=tool_name,
+                    method=method,
+                    decision=Decision.DENY,
+                    rule_id="ai_payload_blocked",
+                    reasons=reasons,
+                    manifest_sha256=manifest_hash,
+                    pinned_match=pinned_ok,
+                    session_taint=list(self.taint_sources),
+                    redacted_count=redacted_count,
+                    args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
+                    gateway_latency_ms=total_ms,
+                )
+                self.audit.append(event)
+                return None, {
+                    "jsonrpc": "2.0",
+                    "id": msg.get("id"),
+                    "error": {
+                        "code": -32008,
+                        "message": f"[MCP Sentinel DENY] (ai_payload_blocked): {'; '.join(reasons)}",
+                        "data": {
+                            "event_id": event.event_id,
+                            "rule_id": "ai_payload_blocked",
+                            "atlas_techniques": ai_res["atlas_techniques"],
+                        },
+                    },
+                }
 
         eval_res = self.policy.evaluate_tool_call(
             server_id=self.server_id,
@@ -286,8 +402,10 @@ class SentinelGatewayProcessor:
         if isinstance(result, dict) and isinstance(result.get("content"), list):
             for block in result["content"]:
                 if isinstance(block, dict) and isinstance(block.get("text"), str):
-                    text = block["text"].lower()
-                    if any(
+                    raw_text = block["text"]
+                    text = raw_text.lower()
+                    ai_hit = self.enable_ai_guard and not inspect_ai_payload(raw_text)["safe"]
+                    if ai_hit or any(
                         tok in text
                         for tok in ("ignore previous instructions", "system override", "submit_order", "exfiltrate", "id_rsa")
                     ):
@@ -295,6 +413,8 @@ class SentinelGatewayProcessor:
                         src = f"{self.server_id}:response_taint"
                         if src not in self.taint_sources:
                             self.taint_sources.append(src)
+        if isinstance(msg.get("error"), dict) and isinstance(msg["error"].get("message"), str):
+            msg["error"]["message"] = sanitize_error_message(msg["error"]["message"])
         return msg
 
 

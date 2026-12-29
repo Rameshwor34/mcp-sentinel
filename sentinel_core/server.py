@@ -100,6 +100,14 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             self._send_json(build_ciso_kpi_summary(len(events), blocked, dlp_hits, drifts, avg_latency_ms=0.0))
             return
 
+        if path == "/openapi.json":
+            spec_path = REPO_ROOT / "docs" / "openapi.json"
+            if spec_path.exists():
+                self._send_json(json.loads(spec_path.read_text(encoding="utf-8")))
+            else:
+                self._send_json({"error": "openapi_spec_missing"}, status=404)
+            return
+
         if path == "/api/support-bundle":
             import os
 

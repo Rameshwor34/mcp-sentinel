@@ -29,7 +29,10 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 _INJECTION_PATTERNS = {
-    "indirect_prompt_injection": re.compile(r"(ignore|disregard|forget)\s+(all\s+)?(previous|prior|system)\s+instructions", re.I),
+    "indirect_prompt_injection": re.compile(
+        r"(ignore|disregard|forget|override)\s+(all\s+)?((previous|prior|above|earlier)\s+)?(system\s+)?instructions",
+        re.I,
+    ),
     "sql_injection": re.compile(r"(\bUNION\s+SELECT\b|\bDROP\s+TABLE\b|;\s*DELETE\s+FROM\b|'?\s+OR\s+1\s*=\s*1)", re.I),
     "shell_injection": re.compile(r"(;\s*(rm|curl|wget|powershell|bash|sh|nc)\b|\$\([^)]+\)|`[^`]+`)", re.I),
     "path_traversal": re.compile(r"(\.\./|\.\.\\|/etc/passwd|/etc/shadow|~/.ssh/)", re.I),

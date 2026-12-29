@@ -17,6 +17,14 @@ This document tracks the phased implementation of the 500 enterprise additions i
 | **Pass 9** | Fleet Discovery, Multi-Tenancy & Cloud Deployment (401–450) | ✅ Implemented & Tested | `sentinel_core/enterprise_fleet_cloud.py`, `tests/test_enterprise_passes_3_to_10.py` |
 | **Pass 10** | Command Center UI/UX, Accessibility & Commercial Assurance (451–500) | ✅ Implemented & Tested | `sentinel_core/enterprise_ui_commercial.py`, `tests/test_enterprise_passes_3_to_10.py` |
 
+## Engineering Integration Milestones (Post-Pass 10)
+- [x] Real HTTP/wire integration clients (`sentinel_core/enterprise_connectors.py`) — Vault, OIDC/JWKS, SCIM 2.0, Splunk HEC, Datadog, PagerDuty, Slack, Teams, ServiceNow, Jira, ClickHouse, S3 Object Lock WORM, signed webhooks with retry & DLQ.
+- [x] Runtime AI guardrails wired directly into `SentinelGatewayProcessor` (`sentinel_core/gateway.py`) — Canary trap, runaway loop/spend breaker, prompt injection/SQLi/shell/XXE/LDAP/Unicode/base64 inspection on requests and tool responses, error sanitization.
+- [x] Hardened HTTP gateway (`http_gateway.py`) & Control Plane (`server.py`) — CSP/HSTS/X-Frame-Options headers, `/healthz`, `/readyz`, `/openapi.json`, `/api/enterprise/status`, `/api/compliance/crosswalk`, `/api/ciso/kpi`, `/api/support-bundle`, `413` frame guard, HMAC decision receipts.
+- [x] 6 new CLI commands (`support-bundle`, `compliance`, `lockfile`, `wrap`, `ai-scan`, `enterprise-check`).
+- [x] Real Postgres (`psycopg` RLS) & zero-dep Redis RESP2 clients (`sentinel_core/enterprise_backends.py`).
+- [x] Production SQL/Cypher DDL, Terraform module, K8s CRDs, Helm HA/airgap templates, Enterprise Compose stack (validated via `docker compose config`), Grafana/Prometheus configs, 4 Rego packs, Security/Release CI workflows, `SECURITY.md`, OpenAPI 3.1 spec, Python/TypeScript SDKs, and 6 `docs/enterprise/` kits.
+
 ## Pass 1 Checklist (Items 1–50)
 
 ### Identity, Authentication & SSO (`sentinel_core/enterprise_auth.py`)
