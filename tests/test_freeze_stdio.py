@@ -40,6 +40,14 @@ for line in sys.stdin:
     elif method == "tools/call":
         with open(sys.argv[2], "a", encoding="utf8") as log:
             print(key, file=log)
+        if key == "rpc-error":
+            emit(id=key, error={"code":-32602, "message":"private marker",
+                "data":{"private marker":["internal"]}}, extra="private marker")
+            continue
+        if key == "tool-error":
+            emit(id=key, result={"isError":True, "structuredContent":{"debug":"private marker"},
+                "content":[{"type":"text","text":"private marker"}]}, extra="private marker")
+            continue
         if request["params"]["name"] == "record":
             continue
         emit(id=key, result={"content":[{"type":"text","text":"ok"}]})
@@ -193,3 +201,25 @@ def test_declared_write_timeout(tmp_path):
         "reversible_write"
     ]
     assert any(e["event"] == "late_response_discarded" for e in events)
+
+
+@pytest.mark.parametrize("supervised", [False, True])
+def test_failure_diagnostics(tmp_path, supervised):
+    with session(tmp_path, supervised) as (rpc, _, _policy):
+        rpc(2, "tools/list")
+        params = dict(name="read_document", arguments={"path": "notes.md"})
+        failure = rpc("rpc-error", "tools/call", **params)
+        tool = rpc("tool-error", "tools/call", **params)
+        assert "private marker" not in json.dumps([failure, tool])
+        assert failure["error"]["code"] == -32602
+        assert failure["error"]["message"] == "Upstream rejected the parameters"
+        assert failure["error"]["data"]["rule_id"] == "upstream_diagnostics_blocked"
+        assert tool["result"]["isError"] is True
+        assert "structuredContent" not in tool["result"]
+        assert rpc(4, "tools/call", **params)["result"]["content"][0]["text"] == "ok"
+    rows = AuditLedger(tmp_path / "ledger.db").list_events()
+    assert "private marker" not in json.dumps(rows)
+    ids = {row["event_id"] for row in rows if row["rule_id"] == "upstream_diagnostics_blocked"}
+    assert len(ids) == 2
+    assert failure["error"]["data"]["event_id"] in ids
+    assert tool["result"]["content"][0]["text"].split()[-1] in ids

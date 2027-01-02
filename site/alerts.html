@@ -11,12 +11,15 @@ code{display:block;color:#006754;margin-top:1rem}li{margin:.4rem 0}
 input{accent-color:#006754}label{display:inline-block;padding:8px 10px;margin:4px;border:1px solid #a8c6bf;border-radius:8px}
 input:checked+label{background:#063c38;color:white}#deny:checked~.review,#review:checked~.deny{display:none}
 </style></head><body><header>MCP Sentinel / Fictional demonstration</header>
-<h1>12 alerts in 6 groups</h1>
+<h1>13 alerts in 7 groups</h1>
 <p>Events with the same server, tool, decision and rule stay together until a gap exceeds five minutes. Open a group to review guidance and individual events in UTC.</p>
 <input type="radio" name="type" id="all" checked><label for="all">All groups</label>
-<input type="radio" name="type" id="deny"><label for="deny">Denied (5)</label>
+<input type="radio" name="type" id="deny"><label for="deny">Denied (6)</label>
 <input type="radio" name="type" id="review"><label for="review">Review (1)</label>
-<details class="deny"><summary><b>Upstream timed out</b> · 1 alerts
+<details class="deny"><summary><b>Failure details withheld</b> · 1 alerts
+        <span>docs / read_document · DENY</span>
+        <small>Latest 2026-01-01T10:12:00+00:00</small></summary>
+        <code>upstream_diagnostics_blocked</code><p>The upstream reported an error. Sentinel blocked its diagnostic content. Check the event time and trace with the server owner before repeating the operation.</p><ol><li><time>2026-01-01T10:12:00+00:00</time> · Event demo-12 · Trace session-4</li></ol></details><details class="deny"><summary><b>Upstream timed out</b> · 1 alerts
         <span>docs / read_document · DENY</span>
         <small>Latest 2026-01-01T10:11:00+00:00</small></summary>
         <code>upstream_timeout</code><p>Check whether the operation completed before retrying. Compare server response times with the upstream socket timeout and inspect network health.</p><ol><li><time>2026-01-01T10:11:00+00:00</time> · Event demo-11 · Trace session-3</li></ol></details><details class="deny"><summary><b>Upstream outcome unknown</b> · 1 alerts

@@ -38,6 +38,10 @@ RULE_GUIDES = {
         "Request key missing or invalid",
         "Send one Idempotency-Key header with 8 to 128 approved characters. Reuse the original key for retries.",
     ),
+    "upstream_diagnostics_blocked": (
+        "Failure details withheld",
+        "The upstream reported an error. Sentinel blocked its diagnostic content. Check the event time and trace with the server owner before repeating the operation.",
+    ),
     "upstream_timeout": (
         "Upstream timed out",
         "Check whether the operation completed before retrying. Compare server response times with the upstream socket timeout and inspect network health.",

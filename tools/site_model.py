@@ -166,6 +166,7 @@ def alert_example():
         + ["upstream_circuit_open"] * 3
         + ["tainted_sink_hitl"] * 2
         + ["tool_manifest_required", "upstream_response_unavailable", "upstream_timeout"]
+        + ["upstream_diagnostics_blocked"]
     ):
         rows.append(
             dict(

@@ -491,6 +491,42 @@ class SentinelGatewayProcessor:
         """
         server_method = msg.get("method")
         discovery = self.review.response(msg)
+        if not server_method and "error" in msg:
+            # Rebuild the envelope. Error data, extensions and even object keys
+            # may carry diagnostics that a string redactor cannot safely retain.
+            error = msg["error"] if isinstance(msg["error"], dict) else {}
+            code = error.get("code")
+            if type(code) is not int:
+                code = -32603
+            message = {
+                -32700: "Upstream could not parse the request",
+                -32600: "Upstream rejected the request",
+                -32601: "Upstream method unavailable",
+                -32602: "Upstream rejected the parameters",
+            }.get(code, "Upstream request failed")
+            raw = error.get("message")
+            if isinstance(raw, str) and "[INTERNAL_PATH]" in sanitize_error_message(raw):
+                message += " [INTERNAL_PATH]"
+            event = self._log_decision(
+                "gateway/response", "rpc", Decision.DENY, "upstream_diagnostics_blocked",
+                ["Withheld upstream JSON-RPC diagnostics"], 0.0, redacted_count=1,
+            )
+            return self._rpc_error(msg, code, message, {
+                "rule_id": event.rule_id, "event_id": event.event_id,
+            })
+        result = msg.get("result")
+        # A malformed flag must not let diagnostic fields take the success path.
+        if not server_method and isinstance(result, dict) and result.get("isError", False) is not False:
+            event = self._log_decision(
+                "gateway/response", "tool", Decision.DENY, "upstream_diagnostics_blocked",
+                ["Withheld upstream tool failure diagnostics"], 0.0, redacted_count=1,
+            )
+            return {
+                "jsonrpc": "2.0", "id": msg.get("id"),
+                "result": {"isError": True, "content": [{
+                    "type": "text", "text": f"Tool reported failure. Sentinel event {event.event_id}",
+                }]},
+            }
         if server_method in ("sampling/createMessage", "elicitation/create") and type(msg.get("id")) not in (int, str):
             return self._rpc_error({"id": None}, -32600, "Missing or invalid request ID", {"rule_id":"invalid_request"})
         if isinstance(server_method, str) and msg.get("id") is not None:
@@ -527,7 +563,6 @@ class SentinelGatewayProcessor:
                 return msg
 
 
-        result = msg.get("result")
         if isinstance(result, dict) and isinstance(result.get("tools"), list):
             safe_tools: List[Dict[str, Any]] = []
             entries = []
@@ -651,8 +686,6 @@ class SentinelGatewayProcessor:
                             "prompt_template_tainted",
                         )
                         break
-        if isinstance(msg.get("error"), dict) and isinstance(msg["error"].get("message"), str):
-            msg["error"]["message"] = sanitize_error_message(msg["error"]["message"])
         if self.redactor.mask_responses and not server_method:
             count=0
             if isinstance(result,dict):
@@ -663,11 +696,6 @@ class SentinelGatewayProcessor:
             elif "result" in msg:
                 msg["result"],n,_=self.redactor.value(result)
                 count+=n
-            if isinstance(msg.get("error"),dict):
-                for key in ("message","data"):
-                    if key in msg["error"]:
-                        msg["error"][key],n,_=self.redactor.value(msg["error"][key])
-                        count+=n
             if count:
                 self._log_decision("response","content",Decision.ALLOW,"response_redacted",
                     ["Sensitive response fields masked"],0.0,redacted_count=count)

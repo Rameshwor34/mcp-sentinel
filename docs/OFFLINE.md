@@ -584,3 +584,9 @@ The HTTP proxy accepts up to 64 simultaneous connections by default. Adjust with
 Client socket inactivity and upstream socket operations default to 15 seconds. Tune with `--idle-seconds` and `--upstream-timeout`. These limits do not impose a total execution deadline. A 504 with rule upstream_timeout means the tool outcome is unknown. Check the server before retrying a write. Use Ctrl+G in the desktop viewer to locate the returned event ID.
 
 On Ctrl+C or a handled SIGTERM the CLI stops accepting connections and waits up to 30 seconds for admitted calls. Set `--drain-seconds` to change that window. Allow additional time in the process supervisor. Forced termination or expiry can interrupt replies while upstream work continues.
+
+## Investigate withheld upstream diagnostics
+
+The HTTP and stdio proxies replace upstream JSON-RPC error messages with fixed descriptions. They preserve the request ID and numeric code, discard upstream error data and extensions, and return a local event ID. MCP tool results marked isError true use a short failure message containing that ID. A malformed nonboolean isError flag follows the same protective path. Successful results still follow the configured content inspection and masking policy.
+
+Open the ledger in the desktop viewer and press Ctrl+G to find the event. A gateway/response denial under upstream_diagnostics_blocked records suppression of diagnostic content. The upstream may already have acted. Check the operation with the server owner before retrying. Clients that depend on vendor-specific error data should use the numeric code and local event reference instead. This protection covers protocol replies only. It does not filter separately collected server stderr.

@@ -643,3 +643,39 @@ def test_gateway_idle_recovery(tmp_path, monkeypatch):
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_http_failure_diagnostics(tmp_path, monkeypatch):
+    from cli.desktop import read_events
+
+    path = tmp_path / "db"
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(path))
+
+    def send(msg):
+        if msg["params"]["name"] == "tool":
+            return dict(jsonrpc="2.0", id=msg["id"], result={
+                "isError": msg["params"]["arguments"]["flag"],
+                "content": [{"type": "text", "text": "private marker"}],
+            })
+        return dict(jsonrpc="2.0", id=msg["id"], error={
+            "code": -32000, "message": "private marker",
+            "data": {"nested": ["private marker"]},
+        }, extra="private marker")
+
+    handler = make_http_gateway_handler(
+        "desk", "unused", SentinelGatewayProcessor("desk"), upstream_sender=send
+    )
+    with serve(handler) as address:
+        status, body = post(address, "read", {})
+        assert status == 200
+        assert body["id"] == 1 and body["error"]["code"] == -32000
+        assert "private marker" not in json.dumps(body)
+        rows, _ = read_events(path)
+        assert body["error"]["data"]["event_id"] == rows[0]["event_id"]
+        assert rows[0]["rule_id"] == "upstream_diagnostics_blocked"
+        for flag in [True, "true", None, 1]:
+            status, body = post(address, "tool", {}, {"flag": flag})
+            assert status == 200 and body["result"]["isError"] is True
+            assert "private marker" not in json.dumps(body)
+        status, body = post(address, "tool", {}, {"flag": False})
+        assert status == 200 and body["result"]["content"][0]["text"] == "private marker"
