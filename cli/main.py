@@ -489,6 +489,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.set_defaults(func=_cmd_ui)
 
+    from cli.offline import register
+    register(sub)
+
     return p
 
 

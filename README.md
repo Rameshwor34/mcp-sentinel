@@ -1,5 +1,7 @@
 # MCP Sentinel
 
+See the [offline inspection guide](docs/OFFLINE.md) for config inventory, schema review, manifest comparisons and recorded session diagnostics.
+
 **The Zero-Trust Security, Intelligence and Governance Platform for the Agentic AI Economy**
 
 [![CI](https://github.com/Rameshwor34/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Rameshwor34/mcp-sentinel/actions)
