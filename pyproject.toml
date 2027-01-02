@@ -30,6 +30,9 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 [project.scripts]
 sentinel = "cli.main:main"
 
+[project.gui-scripts]
+sentinel-desktop = "cli.desktop:main"
+
 [tool.setuptools]
 packages = ["sentinel_core", "cli", "sentinel_core.suites", "sentinel_core.web", "sentinel_core.spec", "sdks.python"]
 include-package-data = false

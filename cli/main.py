@@ -92,6 +92,14 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
 
 def _cmd_proxy(args: argparse.Namespace) -> int:
+    policy = None
+    if args.policy_file:
+        from sentinel_core.policy import load_policy
+        try:
+            policy = load_policy(args.policy_file)
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
+            print(f"Invalid proxy policy ({type(exc).__name__})", file=sys.stderr)
+            return 2
     upstream = list(args.upstream)
     if upstream and upstream[0] == "--":
         upstream = upstream[1:]
@@ -104,7 +112,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         try:
             settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
             with args.lifecycle.open("x", encoding="utf8") as report:
-                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control)
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy)
         except (OSError,TypeError,ValueError,AttributeError) as err:
             print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
             return 2
@@ -114,6 +122,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     return run_stdio_proxy(
         server_id=args.server_id,
         upstream_cmd=upstream,
+        policy=policy,
         agent_id=args.agent_id,
     )
 
@@ -407,6 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
+    sp_proxy.add_argument("--policy-file", type=Path, help="Load a validated PolicyConfig JSON before launch")
     sp_proxy.add_argument("--wrapper-version", choices=["1"], help=argparse.SUPPRESS)
     sp_proxy.add_argument("--preflight",action="store_true",help="check launcher without executing it")
     sp_proxy.add_argument("--lifecycle",type=Path,help="use supervised mode and write a new JSONL lifecycle report")

@@ -87,7 +87,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header>
-    <div class="brand"><div class="dot"></div>MCP <span>SENTINEL</span></div>
+    <div class="brand"><svg width="26" height="29" viewBox="0 0 40 44" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M20 1 38 8v13Q36 35 20 43 4 35 2 21V8Zm0 6L8 12v9q1 9 12 15 11-6 12-15v-9Z"/><path fill="currentColor" d="m12 19 8-5 8 5-8 5zm0 4 8 5 8-5v4l-8 5-8-5z"/></svg>MCP Sentinel</div>
     <nav>
       <button class="active" data-tab="overview">Command Center</button>
       <button data-tab="graph">Sentinel Graph (RBCO)</button>
@@ -106,15 +106,22 @@
     <div id="workspace"></div>
     <!-- OVERVIEW -->
     <section id="tab-overview" class="tab active">
+      <h1>Security overview</h1>
       <div class="grid-4">
         <div class="card"><div class="kpi-label">MCP Servers Discovered</div><div class="kpi-value mono" id="k-servers">—</div></div>
         <div class="card"><div class="kpi-label">Pinned Tool Manifests</div><div class="kpi-value mono" style="color:var(--cyan)" id="k-pins">—</div></div>
         <div class="card"><div class="kpi-label">Blocked / HITL Events</div><div class="kpi-value mono" style="color:var(--rose)" id="k-blocked">—</div></div>
         <div class="card"><div class="kpi-label">Audit Chain Integrity</div><div class="kpi-value" id="k-audit">—</div></div>
       </div>
+      <div class="card outcomes">
+        <div class="outcomeTitle"><h2>Decision breakdown</h2><button id="inspectSelection">Inspect events</button></div>
+        <p class="sub" id="scopeLabel">Waiting for events</p>
+        <div id="distribution" aria-hidden="true"></div>
+        <ul id="outcomeList"></ul>
+      </div>
       <div class="card">
-        <h2>Live Security Posture &amp; Local Client Discovery</h2>
-        <div class="sub">All metrics originate directly from your local MCP Sentinel SQLite ledger and live client scan (zero fabricated numbers).</div>
+        <h2>Local MCP servers</h2>
+        <div class="sub">Server discovery, pins and chain integrity reflect the last local refresh.</div>
         <div id="overview-servers"></div>
       </div>
     </section>

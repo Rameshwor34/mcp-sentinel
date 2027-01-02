@@ -62,7 +62,7 @@ def watch(stream, side, events, maximum):
         events.put((side + "-closed", bool(buf)))
 
 
-def run(server, agent, command, settings, report, control=None):
+def run(server, agent, command, settings, report, control=None, *, policy=None):
     start = time.monotonic()
 
     def ms():
@@ -96,7 +96,7 @@ def run(server, agent, command, settings, report, control=None):
     emit("preflight", **check)
     if not check["executable"] or not check["cwd"]:
         return 2
-    processor = SentinelGatewayProcessor(server_id=server, agent_id=agent)
+    processor = SentinelGatewayProcessor(server_id=server, agent_id=agent, policy=policy)
     scheduler = Scheduler(settings)
     frame = settings.get("frame_bytes", 1048576)
     pause = False

@@ -13,5 +13,9 @@
   "applyFilter":"Apply",
   "undoFilter":"Previous filter",
   "exportEvents":"Save snapshot",
+  "help":"Shortcuts",
+  "auditView":"Check accessibility",
+  "saveHtml":"Save offline report",
+  "inspectSelection":"Inspect events",
   "live":"Return to live"
 }

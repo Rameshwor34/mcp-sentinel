@@ -1,4 +1,4 @@
-"""Deterministic default-deny policy engine mirroring MCP Sentinel OPA/Rego bundles."""
+"""Deterministic policy engine with optional strict allowlisting mirroring MCP Sentinel OPA/Rego bundles."""
 
 from __future__ import annotations
 
@@ -162,3 +162,42 @@ class PolicyEngine:
                 except (TypeError, ValueError):
                     continue
         return None
+
+
+def policy_from_mapping(data):
+    import math
+
+    if not isinstance(data, dict):
+        raise ValueError("policy must be a JSON object")
+    settings = dict(data)
+    for key in ("allowed_tools", "denied_tools"):
+        if key in settings:
+            if not isinstance(settings[key], list) or not all(
+                isinstance(v, str) and v.strip() for v in settings[key]
+            ):
+                raise ValueError("expected tool lists")
+            settings[key] = set(settings[key])
+    cfg = PolicyConfig(**settings)
+    for key, value in vars(cfg).items():
+        if key == "max_order_usd":
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError("invalid cap")
+        elif type(value) not in (bool, set):
+            raise ValueError("incorrect switch type")
+    return PolicyEngine(cfg)
+
+
+def load_policy(path):
+    """Reject ambiguous or incomplete launch profiles before spawning a server."""
+    import json
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate policy setting")
+        return result
+
+    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    if not isinstance(data, dict) or "default_allow_tools" not in data:
+        raise ValueError("explicit default required")
+    return policy_from_mapping(data)

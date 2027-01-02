@@ -10,7 +10,7 @@ import random
 import tempfile
 
 from .archive_review import timestamp
-from .policy import PolicyConfig, PolicyEngine
+from .policy import policy_from_mapping as policy
 
 DECISIONS = ("ALLOW", "DENY", "REQUIRE_HITL")
 
@@ -39,25 +39,6 @@ def example():
             for i, tool in enumerate(("lookup", "write_file"))
         ],
     )
-
-
-def policy(data):
-    settings = dict(data)
-    for key in ("allowed_tools", "denied_tools"):
-        if key in settings:
-            if not isinstance(settings[key], list) or not all(
-                isinstance(v, str) for v in settings[key]
-            ):
-                raise ValueError("expected tool lists")
-            settings[key] = set(settings[key])
-    cfg = PolicyConfig(**settings)
-    for key, value in vars(cfg).items():
-        if key == "max_order_usd":
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                raise ValueError("invalid cap")
-        elif type(value) not in (bool, set):
-            raise ValueError("incorrect switch type")
-    return PolicyEngine(cfg)
 
 
 def select(rows, settings):

@@ -25,7 +25,7 @@ async function loadOverview() {
   const o = await (await fetch("/api/overview")).json();
   document.getElementById("k-servers").textContent = o.scan_summary.total_servers.toLocaleString();
   document.getElementById("k-pins").textContent = o.pins_count.toLocaleString();
-  document.getElementById("k-blocked").textContent = o.blocked_count;
+
   document.getElementById("k-audit").innerHTML = o.audit_intact
     ? `<span style="color:var(--emerald);font-size:20px;">INTACT ✓</span>`
     : `<span style="color:var(--rose);font-size:20px;">BROKEN ✕</span>`;

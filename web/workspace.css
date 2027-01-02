@@ -61,3 +61,31 @@ body.dense td{padding-block:.35rem}
 @media(max-width:850px){main{padding:.85rem}header{padding:1rem}nav{width:100%}.compare-grid{grid-template-columns:1fr}header nav button{font-size:.8rem;white-space:normal}h2{overflow-wrap:anywhere}.row-2{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{body,html{background:white!important;color:black!important}header,#workspace,button,input,select,details,.panelTools,.filters{display:none!important}.card,#events-scroll{overflow:visible;height:auto;max-height:none;background:white;color:black}#events-scroll td,#events-scroll th{position:static!important;background:white!important;color:black;white-space:normal;overflow-wrap:anywhere}main{padding:0}table{font-size:9pt}}
+
+html[data-theme=dark]{--bg:#06131b;--surface:#0d202a;--surface-2:#16313c;--border:#29434e;--muted:#a4bbc6;--text:#edf6f5;--cyan:#69f6c2}
+html[data-theme=light]{--bg:#f2f7f6;--surface-2:#e3f2ee;--cyan:#006451}
+header{padding:1rem 3vw}
+.brand{font-size:19px;font-weight:700;letter-spacing:-.6px}
+.brand svg,nav button.active{color:var(--cyan)}
+main{padding-top:1.6rem}
+h1{font-size:clamp(1.6rem,3vw,2.3rem);letter-spacing:-.045em;margin-bottom:1.1rem}
+.card{border-radius:15px;padding:1.3rem}
+.card h2{font-size:1.05rem;letter-spacing:-.02em}
+.kpi-value{font-size:2rem;font-weight:600}
+.outcomes{margin-bottom:1.25rem}
+.outcomeTitle,#outcomeList,#distribution,#outcomeList li{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.outcomeTitle{justify-content:space-between}
+.outcomeTitle h2{margin:0}
+#inspectSelection{font-size:.88rem;color:var(--cyan)}
+#distribution{background:var(--surface-2);height:14px;gap:0;border-radius:9px;overflow:hidden;flex-wrap:nowrap}
+#distribution span{height:100%}
+[data-kind=ALLOW]{background:var(--emerald)}
+[data-kind=DENY]{background:var(--rose)}
+[data-kind=REQUIRE_HITL]{background:var(--amber)}
+[data-kind=OTHER]{background:var(--muted)}
+#outcomeList{list-style:none;margin-top:1rem;column-gap:2rem;font-size:.9rem}
+#outcomeList i{width:.65rem;height:.65rem;border-radius:3px}
+#outcomeList span{color:var(--muted)}
+#scopeLabel{margin:.5rem 0 1rem}
+@media(min-width:851px) and (max-width:1310px){header nav{order:3;width:100%}}
+@media(max-width:850px){.card{padding:1rem}}

@@ -12,13 +12,40 @@ Start with the [local workshop](docs/LEARNING.md) or the [offline command guide]
 
 ---
 
+## Choose a local interface
+
+Run `sentinel ui` for the browser dashboard or `sentinel-desktop` for the
+native read-only event viewer after installing with `python -m pip install .`.
+From a checkout use `python -m cli.desktop`. The native viewer requires a
+graphical session and Python with Tk. It opens the existing local ledger if
+present. Use Ctrl+O for a different ledger or a dashboard JSON snapshot, Ctrl+F
+to filter, and F5 to reload. It displays up to the latest 5,000 ledger events
+or the first 5,000 snapshot rows (16 MiB file limit). Both interfaces export
+metadata that can include tool, server and trace identifiers. Review before
+sharing. The viewer does not start the gateway.
+
+## Set a strict stdio policy
+
+By default, a tool call that passes the configured checks is allowed. To deny
+unlisted tools, save the following as `strict.json`.
+
+```json
+{"default_allow_tools": false, "allowed_tools": ["notes::list_notes"]}
+```
+
+Run `sentinel proxy --server-id notes --policy-file strict.json -- python notes.py`
+with your own upstream launcher in place of `python notes.py`. Use this proxy
+command in the host configuration. Both standard and supervised stdio modes read
+the file at launch. Restart after editing. An empty allowlist in strict mode denies
+all tool calls. The UI and public playground do not configure the proxy.
+
 ## Key Capabilities (Implemented in This Release)
 
 | Subsystem | Module | Status | What It Does |
 | :--- | :--- | :--- | :--- |
 | **Sentinel Scan** | `sentinel_core/scanner.py` | ✅ Live | Auto-discovers Claude Desktop, Claude Code, Cursor & VS Code MCP configs; detects tool poisoning, hidden Unicode/HTML instructions, cross-server tool shadowing, excessive permissions & hardcoded credentials. |
 | **Manifest Pinning** | `sentinel_core/pinning.py` | ✅ Live | SHA-256 cryptographic pinning of complete tool manifests (`name`, `description`, `inputSchema`). Instantly detects silent `listChanged` **rug-pull updates**. |
-| **Sentinel Gateway** | `sentinel_core/gateway.py` | ✅ Live | Protocol-aware `stdio` JSON-RPC proxy enforcing default-deny policies, manifest hash pinning, inline DLP redaction, taint-label propagation, and HITL gating for irreversible actions (e.g., QuantAI financial caps). |
+| **Sentinel Gateway** | `sentinel_core/gateway.py` | ✅ Live | Protocol-aware `stdio` JSON-RPC proxy supporting strict allowlists, manifest hash pinning, inline DLP redaction, taint-label propagation, and HITL gating for irreversible actions (e.g., QuantAI financial caps). |
 | **Sentinel Identity & Policy** | `sentinel_core/policy.py` + `policies/` | ✅ Live | Deterministic policy evaluator mirroring OPA/Rego (`policies/base/default_deny.rego` & `policies/packs/financial/quantai_guard.rego`) with `ALLOW`, `DENY`, and `REQUIRE_HITL` decisions. |
 | **Tamper-Evident Audit** | `sentinel_core/audit.py` | ✅ Live | SQLite-backed append-only **SHA-256 hash-chained** audit ledger with built-in integrity verification (`sentinel audit verify`). |
 | **Sentinel Graph + RBCO** | `sentinel_core/graph.py` | ✅ Live | Typed property graph (`Agent`, `MCPServer`, `Tool`, `Credential`, `DataSource`), shortest attack-path discovery, blast-radius estimation, and **RBCO distributionally robust minimal-utility-loss policy cut optimizer**. |

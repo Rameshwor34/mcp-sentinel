@@ -120,6 +120,24 @@ def dashboard_check(browser, root):
             with page.expect_download() as d:
                 page.locator("#exportEvents").click()
             assert "not-for-export" not in d.value.path().read_text()
+            with page.expect_download() as saved:
+                page.locator("#saveHtml").click()
+            report = root / "report.html"
+            saved.value.save_as(report)
+            offline = browser.new_page()
+            offline.goto(report.as_uri())
+            assert offline.locator("tbody tr").count() == 1152
+            assert offline.locator("thead th").count() == 6
+            assert offline.locator("img,script").count() == 0
+            assert "not-for-export" not in report.read_text(encoding="utf8")
+            offline.close()
+            page.locator("[data-tab=overview]").click()
+            assert page.locator("#outcomeList strong").all_text_contents() == [
+                "1,116",
+                "36",
+                "0",
+            ]
+            page.locator("#inspectSelection").click()
             page.locator("#settings").click()
             page.locator("#density").select_option("dense")
             page.locator("#auditView").click()

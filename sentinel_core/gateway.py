@@ -418,13 +418,14 @@ class SentinelGatewayProcessor:
         return msg
 
 
-def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host") -> int:
+def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host", *,
+                    policy: Optional[PolicyEngine] = None) -> int:
     """Spawn an upstream MCP server over stdio and proxy JSON-RPC traffic through Sentinel Gateway."""
     if not upstream_cmd:
         sys.stderr.write("[mcp-sentinel] ERROR: No upstream MCP command provided after '--'.\n")
         return 2
 
-    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id)
+    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy)
     proc = subprocess.Popen(
         upstream_cmd,
         stdin=subprocess.PIPE,

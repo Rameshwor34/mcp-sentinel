@@ -34,7 +34,7 @@ const inspector=by("events-table");
 inspector.innerHTML=[
  '<div class="filters"><label>From (local)<input id="timeFrom" type="datetime-local"></label><label>Until (local)<input id="timeTo" type="datetime-local"></label>',
  '<label>Tool or server<input id="searchTool" type="search"></label><button id="applyFilter">Apply</button><button id="undoFilter" disabled>Previous filter</button></div>',
- '<details><summary>Columns and files</summary><div id="columns" class="options"></div><div class="options"><label>Open local snapshot<input id="file" type="file" accept=".json"></label><button id="exportEvents">Save snapshot</button><button id="live">Return to live</button></div>',
+ '<details><summary>Columns and files</summary><div id="columns" class="options"></div><div class="options"><label>Open local snapshot<input id="file" type="file" accept=".json"></label><button id="exportEvents">Save snapshot</button><button id="saveHtml">Save offline report</button><button id="live">Return to live</button></div>',
  '<p>Snapshot files contain visible event metadata and trace identifiers. They exclude arguments and response bodies.</p></details>',
  '<p class="sub" id="summary"></p><div id="events-scroll" tabindex="0" role="region" aria-label="Event list"><table aria-label="Filtered events"><thead><tr id="event-head"></tr></thead><tbody id="rows"></tbody></table></div>',
  '<details id="comparison"><summary id="compare">Compare sessions</summary><div class="compare-grid"><div><select id="left" aria-label="First trace"></select><ol id="leftList"></ol></div><div><select id="right" aria-label="Second trace"></select><ol id="rightList"></ol></div></div></details>',
@@ -137,6 +137,26 @@ function compare(){
  }
 }
 by("left").onchange=by("right").onchange=compare;
+by("inspectSelection").onclick=()=>document.querySelector("[data-tab=inspector]").click();
+function breakdown(){
+ const n=filtered.length;
+ by("scopeLabel").textContent=(snapshot?"Snapshot":"Loaded events")+" · "+count(n)+" selected · "+count(current.length)+" available";
+ const bar=by("distribution"),list=by("outcomeList");
+ bar.replaceChildren();list.replaceChildren();
+ const totals={ALLOW:0,DENY:0,REQUIRE_HITL:0,OTHER:0};
+ for(const r of filtered)totals[Object.hasOwn(totals,r.decision)?r.decision:"OTHER"]++;
+ const names={ALLOW:"Allowed",DENY:"Denied",REQUIRE_HITL:"Review required",OTHER:"Other"};
+ for(const [key,num] of Object.entries(totals)){
+  if(key==="OTHER"&&!num)continue;
+  const part=create("span","",bar);
+  part.style.width=(n?100*num/n:0)+"%";
+  part.dataset.kind=key;
+  const item=create("li","",list);
+  create("i","",item).dataset.kind=key;
+  create("span",names[key],item);
+  create("strong",count(num),item);
+ }
+}
 function renderEvents(){
  const from=Date.parse(filter.from),to=Date.parse(filter.to);
  filtered=current.filter(r=> (isNaN(from)||Date.parse(r.ts)>=from)&&(isNaN(to)||Date.parse(r.ts)<to)
@@ -144,6 +164,7 @@ function renderEvents(){
  filtered.sort((a,b)=>direction*(sortKey==="gateway_latency_ms"?a[sortKey]-b[sortKey]:
    sortKey==="ts"?Date.parse(a.ts)-Date.parse(b.ts):a[sortKey].localeCompare(b[sortKey])));
  const denied=filtered.filter(r=>["DENY","REQUIRE_HITL"].includes(r.decision)).length;
+ breakdown();
  by("k-blocked").textContent=count(denied);
  by("k-blocked").previousElementSibling.textContent="Blocked / review · loaded selection";
  by("summary").textContent=filtered.length?count(filtered.length)+" of "+count(current.length)+" events · "+count(denied)+" blocked or awaiting review":
@@ -184,6 +205,25 @@ by("file").onchange=async e=>{
    fresh("inspector","Snapshot loaded")
  }catch{by("issues").textContent="Invalid snapshot. Select JSON events with tool names and timestamps."}
  e.target.value=""
+};
+by("saveHtml").onclick=()=>{
+ const doc=document.implementation.createHTMLDocument("Sentinel event report");
+ const charset=doc.createElement("meta");charset.setAttribute("charset","utf-8");doc.head.prepend(charset);
+ const csp=doc.createElement("meta");csp.httpEquiv="Content-Security-Policy";csp.content="default-src 'none'; style-src 'unsafe-inline'";doc.head.append(csp);
+ create("style","body{font:16px/1.5 system-ui;color:#102731;margin:3vw}table{border-collapse:collapse;width:100%}td,th{padding:.6rem;border-bottom:1px solid #ccd;text-align:left;overflow-wrap:anywhere}th{background:#07171f;color:#69f6c2;position:sticky;top:0}tr:nth-child(even){background:#eff5f4}",doc.head);
+ create("h1","Sentinel event report",doc.body);
+ create("p",by("summary").textContent,doc.body);
+ const table=create("table","",doc.body),head=table.createTHead().insertRow(),keys=visibleKeys();
+ if(!keys.length){announce("Choose at least one column first");return}
+ for(const key of keys)create("th",columns[key],head);
+ const body=table.createTBody();
+ for(const row of filtered){
+  const tr=body.insertRow();
+  for(const key of keys)tr.insertCell().textContent=row[key];
+ }
+ const a=document.createElement("a");a.download="sentinel-report.html";
+ a.href=URL.createObjectURL(new Blob(["<!doctype html>",doc.documentElement.outerHTML],{type:"text/html"}));
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 by("exportEvents").onclick=()=>{
  const file=new Blob([JSON.stringify({events:filtered},null,2)],{type:"application/json"});
@@ -295,7 +335,7 @@ by("auditView").onclick=()=>{
    const fg=luminance(vars.getPropertyValue("--"+k));return k+" "+((Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05)).toFixed(2)+":1"
  });
  const small=[...document.querySelectorAll("button,summary,select,input")].filter(el=>el.offsetWidth&&(el.offsetWidth<24||el.offsetHeight<24));
- const missing=[...panels,"palette","settings","reset","print","compare","applyFilter","undoFilter","exportEvents","live"].filter(k=>!labels[k]);
+ const missing=[...panels,"palette","settings","reset","print","compare","applyFilter","undoFilter","exportEvents","saveHtml","inspectSelection","help","auditView","live"].filter(k=>!labels[k]);
  by("checks").textContent="Contrast on panel background · "+contrasts.join(" / ")+". Targets under 24 px: "+small.length+
    ". Missing labels: "+(missing.join(", ")||"none")
 };
