@@ -20,6 +20,8 @@ from sentinel_core import contracts
 from sentinel_core import trends
 from sentinel_core import replay_study
 from sentinel_core import workbench
+from sentinel_core import schema_examples
+from sentinel_core import catalog_store, lock_review
 from sentinel_core.governance import ApprovalQueue
 
 
@@ -29,6 +31,57 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "catalog":
+        if args.accept and args.out:
+            raise ValueError("save reports separately from acceptance")
+        return catalog_store.review(
+            args.db,
+            args.server,
+            candidate=lock_review.read(args.stage) if args.stage else None,
+            accept=args.accept,
+            author=args.author,
+            comment=args.comment,
+            tool=args.tool,
+            field=args.field,
+            rehearse=args.rehearse,
+        )
+    if args.action == "locks":
+        if args.schema:
+            return lock_review.SCHEMA
+        base = lock_review.read(args.base) if args.base else None
+        if args.fixture:
+            return lock_review.fixture(base, args.fixture)
+        if args.merge or args.upgrade:
+            if not args.write or not base:
+                raise ValueError("select base and new output path")
+            lock = lock_review.upgrade(base)
+            if args.merge:
+                lock = lock_review.reconcile(
+                    lock,
+                    *(lock_review.upgrade(lock_review.read(p)) for p in args.merge),
+                )
+            result = {
+                "servers": len(lock["servers"]),
+                "masked_categories": export_mask.clean(lock)[1]["counts"],
+            }
+        else:
+            if not args.files or (args.frozen and (args.write or not base)):
+                raise ValueError(
+                    "select configs and an existing base for read-only frozen checks"
+                )
+            result, lock = lock_review.inspect(
+                args.files,
+                base,
+                args.root,
+                args.only,
+                args.platform,
+                [lock_review.read(p) for p in args.history],
+                args.budget,
+            )
+        if args.write:
+            with args.write.open("x", encoding="utf8") as stream:
+                json.dump(lock, stream, indent=2, sort_keys=True)
+        return result
     if args.action == "design":
         if args.example:
             return workbench.template()
@@ -236,7 +289,17 @@ def execute(args):
     if args.action == "manifest-diff":
         return catalog_review.history([load(p) for p in args.files])
     if args.action == "schema-review":
-        report = catalog_review.review(load(args.file), args.search)
+        snapshot = load(args.file)
+        report = catalog_review.review(snapshot, args.search)
+        if args.examples or args.corpus:
+            report.update(
+                schema_examples.analyze(
+                    snapshot, load(args.corpus) if args.corpus else []
+                )
+            )
+        if args.html:
+            with args.html.open("x", encoding="utf8") as stream:
+                stream.write(schema_examples.outline(snapshot))
         if args.csv:
             with args.csv.open("x", newline="", encoding="utf8") as stream:
                 writer = csv.DictWriter(
@@ -270,6 +333,12 @@ def run(args):
                 return 2
             if args.gate and result["introduced"]:
                 return 1
+        if args.action == "locks" and args.frozen and result.get("changes"):
+            return 1
+        if args.action == "schema-review" and any(
+            c["errors"] for c in result.get("corpus", [])
+        ):
+            return 1
         if args.action == "design" and not args.example and result["failures"]:
             return 1
         if args.action == "study" and not args.example and not result["passed"]:
@@ -291,7 +360,7 @@ def run(args):
         sqlite3.Error,
         ET.ParseError,
     ) as err:
-        if args.action == "design" and type(err) is ValueError:
+        if args.action in ("design", "locks", "catalog") and type(err) is ValueError:
             print(str(err), file=sys.stderr)
             return 2
         print(
@@ -308,6 +377,33 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    catalog = command(
+        "catalog", "Stage complete tool catalogs and review versioned native pins"
+    )
+    catalog.add_argument("db", type=Path)
+    catalog.add_argument("--server", required=True)
+    catalog.add_argument("--stage", type=Path)
+    catalog.add_argument("--accept")
+    catalog.add_argument("--author")
+    catalog.add_argument("--comment")
+    catalog.add_argument("--tool")
+    catalog.add_argument("--field")
+    catalog.add_argument("--rehearse", action="store_true")
+    locks = command("locks", "Build and compare portable versioned MCP locks")
+    locks.add_argument("files", type=Path, nargs="*")
+    locks.add_argument("--base", type=Path)
+    locks.add_argument("--write", type=Path)
+    locks.add_argument("--root", type=Path)
+    locks.add_argument("--platform")
+    locks.add_argument("--only", action="append", default=[])
+    locks.add_argument("--history", type=Path, action="append", default=[])
+    locks.add_argument("--budget", type=int, default=1048576)
+    mode = locks.add_mutually_exclusive_group()
+    mode.add_argument("--frozen", action="store_true")
+    mode.add_argument("--schema", action="store_true")
+    mode.add_argument("--merge", type=Path, nargs=2)
+    mode.add_argument("--upgrade", action="store_true")
+    mode.add_argument("--fixture")
     design = command(
         "design", "Check offline policy drafts and run illustrative decisions"
     )
@@ -452,6 +548,9 @@ def register(sub):
         "Inspect fields and common constraints in a tools/list snapshot",
     )
     schema.add_argument("file", type=Path)
+    schema.add_argument("--examples", action="store_true")
+    schema.add_argument("--corpus", type=Path)
+    schema.add_argument("--html", type=Path)
     schema.add_argument(
         "--search", default="", help="filter field rows by tool or pointer"
     )

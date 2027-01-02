@@ -262,3 +262,30 @@ For items 481â€“520 press Ctrl+K (Cmd+K on macOS) or select Find a view. Th
 Use View options for width, density, text spacing, start view and language previews. Selected columns and preferences are browser-local. The inspector height is resizable. Reset view leaves the source records alone. Filters and event sorting are temporary. Graph nodes support left/right navigation and up/down neighbor selection. The browser contrast and target-size check is a diagnostic aid. The editable web/labels.json catalog covers navigation and common controls. Data and explanatory text remain in English.
 
 Optional browser regression tests use a locally available Playwright Python package and installed Edge or Chrome. Run `python tests/browser_checks.py` with BROWSER_CHANNEL set to msedge or chrome. Tests use temporary storage and fictional configs.
+
+## Catalog acceptance, locks and schema examples
+
+For items 61â€“80 start with a disposable database. Provide tools, optional resources (keyed by uri), and optional prompts (keyed by name) in a single snapshot.
+
+```powershell
+python -m cli.main catalog trial.db --server local --stage server.json
+python -m cli.main catalog trial.db --server local --accept REVIEW_TOKEN --author demo --comment "Compared with approved revision"
+python -m cli.main catalog trial.db --server local --tool lookup --field /properties/query --rehearse
+```
+
+Stage and review one server at a time. Acceptance updates native tool pins in the selected database. Existing pins for absent tools remain in place. Output schemas, annotations, resources and prompt changes are tracked in the version history. They do not expand the native gateway's hash inputs. Rehearsal compares restored native pins against the current catalog. Catalogs and comments may contain sensitive metadata.
+
+For items 81â€“100 use the portable lock command. Paths resolve in lexical order, with the first definition winning. Within a file the servers map precedes mcpServers.
+
+```powershell
+python -m cli.main locks a.json b.json --root . --write base.lock
+python -m cli.main locks a.json b.json --root . --base base.lock --frozen
+python -m cli.main locks a.json b.json --root . --base base.lock --only demo --write next.lock
+python -m cli.main locks --base base.lock --merge left.lock right.lock --write merged.lock
+python -m cli.main locks --base base.lock --fixture demo
+python -m cli.main locks --schema
+```
+
+Use --platform for separate overlay entries, --history repeatedly in chronological order for first occurrence, --budget for serialized size warnings, and --upgrade with --base and --write for a separate v2 copy. Legacy entries keep their prior digests until refreshed. Regenerate from source for full v2 coverage. Frozen drift returns 1. Historical and extension metadata are retained during updates and may contain sensitive fields. Inspect the masked category counts and use --fixture for a minimal reproduction.
+
+For items 101â€“120 add --examples, --html tree.html or --corpus calls.json to schema-review. The corpus is an array such as `[{"name":"lookup","arguments":{"query":"demo"}}]`. Validation failure returns 1. Recursive references, oneOf overlap and nullable fields appear in the report. Generated calls are suggestions for supported constraints. The bounded example checker reports unsupported keywords and never invokes tools or retrieves external schemas.
