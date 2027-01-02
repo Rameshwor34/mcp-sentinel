@@ -11,6 +11,8 @@ from sentinel_core import archive_review, graph_review
 from sentinel_core.graph import build_quantai_reference_graph
 from sentinel_core.eval_harness import compare_runs
 from sentinel_core import scan_review
+from sentinel_core import export_mask
+from sentinel_core import lineage
 
 
 def load(path):
@@ -19,6 +21,30 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "lineage":
+        if args.example:
+            return lineage.example()
+        if not args.file:
+            raise ValueError("expected a lineage file")
+        result = lineage.inspect(load(args.file),focus=args.focus,depth=args.depth,label=args.label,
+                                 previous=load(args.previous) if args.previous else None)
+        if args.evidence:
+            with args.evidence.open("x",encoding="utf8") as stream:
+                json.dump({"events":[r["id"] for r in result["events"]],"links":result["links"]},stream,indent=2)
+        return result
+    if args.action == "mask":
+        if args.demo and (args.file or args.policy):
+            raise ValueError("synthetic preview accepts no external data")
+        if not args.demo and not args.file:
+            raise ValueError("choose demo or file")
+        data = export_mask.EXAMPLE if args.demo else load(args.file)
+        clean, report = export_mask.clean(data,load(args.policy) if args.policy else None)
+        if args.export:
+            with args.export.open("x",encoding="utf8") as stream:
+                json.dump(clean,stream,indent=2)
+        if args.demo:
+            report.update(original=data,preview=clean)
+        return report
     if args.action == "review":
         if args.glossary:
             return scan_review.glossary()
@@ -92,6 +118,11 @@ def run(args):
                 return 2
             if args.gate and result["introduced"]:
                 return 1
+        if args.action == "lineage" and not args.example:
+            if result["missing"] or result["truncated"]:
+                return 2
+            if result["failures"]:
+                return 1
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError,
             OverflowError, sqlite3.Error, ET.ParseError) as err:
@@ -106,6 +137,19 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    flow = command("lineage","Trace sensitivity categories in a local field transfer history")
+    flow.add_argument("file",type=Path,nargs="?")
+    flow.add_argument("--example",action="store_true")
+    flow.add_argument("--focus",help="trace ancestors of an event ID")
+    flow.add_argument("--depth",type=int,default=50)
+    flow.add_argument("--label")
+    flow.add_argument("--previous",type=Path)
+    flow.add_argument("--evidence",type=Path)
+    mask = command("mask","Inspect a JSON artifact and optionally export a masked copy")
+    mask.add_argument("file",type=Path,nargs="?")
+    mask.add_argument("--policy",type=Path,help="masking settings JSON")
+    mask.add_argument("--demo",action="store_true",help="show synthetic input and masked output")
+    mask.add_argument("--export",type=Path,help="create new sanitized JSON file")
     review = command("review", "Review masked config findings against a previous report")
     review.add_argument("files",type=Path,nargs="*")
     review.add_argument("--settings",type=Path,help="owners, notes and dated exceptions JSON")

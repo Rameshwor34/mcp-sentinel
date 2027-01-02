@@ -119,3 +119,25 @@ python -m cli.main migrate .mcp.json --server demo --journal private-history --a
 Use `--restore PATH_TO_JOURNAL_ENTRY` in both the preview and apply steps to undo a change. To restore individual entries add `--server NAME`. Keep staged files and journals outside version control in a private directory. They contain original command and environment values. Receipts omit those values. Rotation retains five journals per config by default. Set `--keep` to adjust. Inputs must be strict UTF-8 JSON. Indentation, newline style and BOM are retained for typical consistently formatted files. Whitespace around individual values may change.
 
 Each replacement is atomic per file. A group of files is preflighted together but may be partially applied if interrupted. Review any .pending journal before proceeding. Compare its original and proposed fingerprints with the current preview's original fingerprint. Archive the pending file outside the journal once reconciled. Re-preview the remaining files. Avoid simultaneous writers. Existing wrappers are reported and skipped. The echo check runs a bundled synthetic child, never the commands in the input config.
+
+## Local masking and lineage
+
+For items 261â€“280 the mask command checks a local JSON document. It prints aggregate diagnostics and placeholder samples. Only demo mode prints the original fictional document.
+
+```powershell
+python -m cli.main mask --demo
+python -m cli.main mask report.json --policy policy.json --export sanitized.json
+```
+
+A policy such as `{"style":"alias","budget":10,"fields":{"/client/id":"fixed"},"headers":["Content-Type"]}` assigns per-report pseudonyms, retains at most ten masked samples, and hides a chosen field using a fixed token. Other supported styles are category and fixed. Header names are case-insensitive. Secrets identified by key are masked even if their header is listed. Embedded JSON must occupy a complete string. Text patterns have limited coverage. Inspect the result before sharing it. This is a separate artifact inspector and leaves runtime gateway behavior unchanged.
+
+For items 281â€“300, use field-level transfer metadata with a unique event ID for each field observation.
+
+```powershell
+python -m cli.main lineage --example --out flow.json
+python -m cli.main lineage flow.json --out history.json --evidence links.json
+python -m cli.main lineage flow.json --focus three --depth 5 --label private
+python -m cli.main lineage flow.json --previous history.json
+```
+
+Each event inherits the union of parent labels plus its own labels, except categories explicitly released with a reason. The report records observed durations, loops, missing references, destinations and label origins. Exit 1 means an expected label set differed. Exit 2 includes incomplete ancestry. A focus query bounds parent traversal. A label filter narrows displayed events. Evidence contains only selected identifiers and links. Use non-sensitive IDs. These files describe a supplied history or synthetic scenario. They do not infer individual field transitions from ordinary gateway logs.
