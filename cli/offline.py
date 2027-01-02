@@ -19,6 +19,7 @@ from sentinel_core import reviewer
 from sentinel_core import contracts
 from sentinel_core import trends
 from sentinel_core import replay_study
+from sentinel_core import workbench
 from sentinel_core.governance import ApprovalQueue
 
 
@@ -28,6 +29,26 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "design":
+        if args.example:
+            return workbench.template()
+        if not args.file:
+            raise ValueError("select a design document")
+        result = workbench.analyze(
+            args.file,
+            boolean=args.boolean,
+            at=args.at,
+            offsets=args.offset,
+            subject=args.subject,
+        )
+        if args.editor:
+            page = workbench.editor(args.file)
+            with args.editor.open("x", encoding="utf8") as stream:
+                stream.write(page)
+        if args.format:
+            with args.format.open("x", encoding="utf8") as stream:
+                json.dump(load(args.file), stream, indent=2, ensure_ascii=False)
+        return result
     if args.action == "study":
         if args.example:
             return replay_study.example()
@@ -249,6 +270,8 @@ def run(args):
                 return 2
             if args.gate and result["introduced"]:
                 return 1
+        if args.action == "design" and not args.example and result["failures"]:
+            return 1
         if args.action == "study" and not args.example and not result["passed"]:
             return 1
         if args.action == "lineage" and not args.example:
@@ -268,6 +291,9 @@ def run(args):
         sqlite3.Error,
         ET.ParseError,
     ) as err:
+        if args.action == "design" and type(err) is ValueError:
+            print(str(err), file=sys.stderr)
+            return 2
         print(
             f"{args.action}: {type(err).__name__}. Check input format and output paths.",
             file=sys.stderr,
@@ -282,6 +308,17 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    design = command(
+        "design", "Check offline policy drafts and run illustrative decisions"
+    )
+    design.add_argument("file", type=Path, nargs="?")
+    design.add_argument("--example", action="store_true")
+    design.add_argument("--editor", type=Path)
+    design.add_argument("--format", type=Path)
+    design.add_argument("--subject")
+    design.add_argument("--at")
+    design.add_argument("--offset", type=int, action="append", default=[])
+    design.add_argument("--boolean", action="append", default=[])
     study = command(
         "study", "Compare local policy candidates on historical or synthetic tool calls"
     )

@@ -238,3 +238,17 @@ python -m cli.main trends observations.json --previous baseline.json --freeze --
 ```
 
 A local config file accepted by --config can contain `{"minimum":5,"threshold":3,"utc_offset_minutes":60,"series_limit":100,"objective":{"latency_ms":100,"success_pct":99}}`. Optional exclude pairs are half-open ISO maintenance intervals. Roles map tool names to groups and feedback maps event IDs to reviewer classifications. When present, args_bytes, error and counter provide size, error streak and restart information. Missing optional data cannot establish whether errors occurred. Trace IDs approximate sessions. Profiles use median and scaled median absolute deviation. Frozen comparisons retain prior reference profiles. The reset preview lists those profiles without modifying them. Agent counters are bounded. Exact cardinality counts, session analysis and the input array still require memory proportional to the data. The artifact size estimate covers serialized aggregates, not total process memory.
+
+## Policy design lab
+
+Roadmap 181â€“220 uses a local JSON design format. It never installs a policy or changes the live gateway. The existing PolicyConfig study command is the runtime simulator. This design lab checks first-match draft rules and compares wildcard matching to a compiled inventory expansion over the included scenarios.
+
+```powershell
+python -m cli.main design --example --out demo.json
+python -m cli.main design demo.json --editor draft.html --boolean tainted --offset 345 --subject demo
+python -m cli.main design demo.json --at 2027-02-01T12:00:00Z --format formatted.json
+```
+
+Open draft.html locally for synthetic draft editing. It saves to browser storage when available. Download a JSON copy, keep any included files alongside it, then run design again. Use JSON comment or rationale fields to preserve notes during formatting. The formatter accepts strict JSON. File includes use an include array of relative paths under the root policy directory. Included rules take precedence in listed order.
+
+Rules have a unique id, an effect (ALLOW, DENY or REQUIRE_HITL), a tool glob, optional subject (literal, * or @group), owner, rationale and when list. A condition is a named snippet or an array with field, comparison (eq, ne, lt, lte, gt, gte) and literal. Use dot paths for arguments. Missing conditions fail to match. No match defaults to DENY. Define hour schedules with utc_offset_minutes and optional expires timestamps. Scope uses only identity, tool and supplied time. Complete context belongs in cases. The first matching rule wins. A failed expect assertion or disagreement between expanded and unexpanded matches returns 1.
