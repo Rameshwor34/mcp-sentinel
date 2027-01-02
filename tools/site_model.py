@@ -165,13 +165,13 @@ def alert_example():
         ["duplicate_request"] * 4
         + ["upstream_circuit_open"] * 3
         + ["tainted_sink_hitl"] * 2
-        + ["tool_manifest_required"]
+        + ["tool_manifest_required", "upstream_response_unavailable"]
     ):
         rows.append(
             dict(
                 server_id="docs",
                 tool_name="write_document" if n < 9 else "read_document",
-                ts=f"2026-01-01T10:0{n}:00Z",
+                ts=f"2026-01-01T10:{n:02d}:00Z",
                 event_id=f"demo-{n}",
                 trace_id=f"session-{n // 3}",
                 decision="REQUIRE_HITL" if rule == "tainted_sink_hitl" else "DENY",

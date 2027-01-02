@@ -27,7 +27,7 @@ from .delivery import Delivery
 from .models import Decision
 from .auth import OAuth2ResourceVerifier, build_rfc9728_metadata
 from .enterprise_audit_compliance import issue_signed_receipt
-from .enterprise_protocol import build_custom_ca_context, decode_frame, validate_jsonrpc_frame
+from .enterprise_protocol import build_custom_ca_context, decode_frame
 from .dlp import DEFAULT
 from .gateway import SentinelGatewayProcessor
 from .ratelimit import KillSwitch, TokenBucketLimiter
@@ -102,6 +102,25 @@ def make_http_gateway_handler(
         raise ValueError("TLS settings require HTTPS")
     opener = urllib.request.build_opener(FixedUpstream(), urllib.request.HTTPSHandler(context=tls_context))
 
+    def identity_only(headers):
+        values = headers.get_all("Content-Encoding", [])
+        return not values or (len(values) == 1 and values[0].strip().lower() == "identity")
+
+    def body_length(headers, *, response=False):
+        lengths = headers.get_all("Content-Length", [])
+        transfers = headers.get_all("Transfer-Encoding", [])
+        if transfers and (not response or lengths or len(transfers) != 1
+                          or transfers[0].lower() != "chunked"):
+            raise ValueError("ambiguous transfer encoding")
+        if response and not lengths:
+            return None
+        if len(lengths) != 1:
+            raise ValueError("expected one length")
+        value = lengths[0].strip(" \t")
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError("invalid length")
+        return int(value)
+
     def _default_send(payload: Dict[str, Any]) -> Dict[str, Any]:
         req = urllib.request.Request(
             upstream_url,
@@ -110,9 +129,14 @@ def make_http_gateway_handler(
             method="POST",
         )
         with opener.open(req, timeout=15) as resp:
-            if resp.headers.get("Content-Encoding", "identity").lower() != "identity":
+            if not identity_only(resp.headers):
                 raise ValueError("unsupported compression")
+            declared = body_length(resp.headers, response=True)
+            if declared is not None and declared > max_frame_bytes:
+                raise ValueError("response too large")
             raw = resp.read(max_frame_bytes + 1)
+            if declared is not None and len(raw) != declared:
+                raise ValueError("incomplete response")
             if len(raw) > max_frame_bytes:
                 raise ValueError("response too large")
             return decode_frame(raw, max_frame_bytes)
@@ -206,14 +230,10 @@ def make_http_gateway_handler(
 
             # 4. Parse & inspect JSON-RPC request
             try:
-                if len(self.headers.get_all("Content-Length", [])) != 1 or "Transfer-Encoding" in self.headers:
-                    raise ValueError("invalid body framing")
-                if self.headers.get("Content-Encoding","identity").lower() != "identity":
+                length = body_length(self.headers)
+                if not identity_only(self.headers):
                     self._send_json({"error":"unsupported_content_encoding"},status=415)
                     return
-                length = int(self.headers.get("Content-Length", "0"))
-                if length < 0:
-                    raise ValueError("negative body length")
                 if length > max_frame_bytes:
                     self._send_json(
                         {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "jsonrpc_frame_too_large"}},
@@ -260,14 +280,21 @@ def make_http_gateway_handler(
             # 5. Forward to upstream & inspect response
             try:
                 upstream_resp = send_fn(fwd or msg)
-                if not validate_jsonrpc_frame(b"", upstream_resp, max_frame_bytes)[0]:
-                    raise ValueError("invalid response")
+                if upstream_sender is not None:
+                    encoded = json.dumps(upstream_resp, ensure_ascii=False, allow_nan=False).encode("utf8")
+                    upstream_resp = decode_frame(encoded, max_frame_bytes)
                 if "method" in upstream_resp or upstream_resp.get("id") != msg.get("id"):
                     raise ValueError("unexpected upstream message")
                 success = True
-            except (ValueError, OSError, RecursionError, HTTPException):
+            except (ValueError, TypeError, OSError, RecursionError, HTTPException):
+                with state_lock:
+                    event = session._log_decision(
+                        "gateway/delivery", msg.get("method", "response"), Decision.DENY,
+                        "upstream_response_unavailable", ["No usable upstream response"], 0.0,
+                    )
                 self._send_json(
-                    {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": "Invalid or unavailable upstream response"}},
+                    session._rpc_error(msg, -32004, "Invalid or unavailable upstream response",
+                                       {"rule_id": event.rule_id, "event_id": event.event_id}),
                     status=HTTPStatus.BAD_GATEWAY,
                 )
                 return

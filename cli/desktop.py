@@ -38,6 +38,10 @@ RULE_GUIDES = {
         "Request key missing or invalid",
         "Send one Idempotency-Key header with 8 to 128 approved characters. Reuse the original key for retries.",
     ),
+    "upstream_response_unavailable": (
+        "Upstream outcome unknown",
+        "The response could not be delivered. Confirm the operation with the server owner before retrying a write. Check service health, response size and HTTP framing.",
+    ),
     "upstream_circuit_open": (
         "Upstream paused",
         "Check upstream health and recent transport failures. After 30 seconds the gateway admits one recovery request.",

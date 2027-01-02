@@ -11,12 +11,15 @@ code{display:block;color:#006754;margin-top:1rem}li{margin:.4rem 0}
 input{accent-color:#006754}label{display:inline-block;padding:8px 10px;margin:4px;border:1px solid #a8c6bf;border-radius:8px}
 input:checked+label{background:#063c38;color:white}#deny:checked~.review,#review:checked~.deny{display:none}
 </style></head><body><header>MCP Sentinel / Fictional demonstration</header>
-<h1>10 alerts in 4 groups</h1>
+<h1>11 alerts in 5 groups</h1>
 <p>Events with the same server, tool, decision and rule stay together until a gap exceeds five minutes. Open a group to review guidance and individual events in UTC.</p>
 <input type="radio" name="type" id="all" checked><label for="all">All groups</label>
-<input type="radio" name="type" id="deny"><label for="deny">Denied (3)</label>
+<input type="radio" name="type" id="deny"><label for="deny">Denied (4)</label>
 <input type="radio" name="type" id="review"><label for="review">Review (1)</label>
-<details class="deny"><summary><b>Tool definition unconfirmed</b> · 1 alerts
+<details class="deny"><summary><b>Upstream outcome unknown</b> · 1 alerts
+        <span>docs / read_document · DENY</span>
+        <small>Latest 2026-01-01T10:10:00+00:00</small></summary>
+        <code>upstream_response_unavailable</code><p>The response could not be delivered. Confirm the operation with the server owner before retrying a write. Check service health, response size and HTTP framing.</p><ol><li><time>2026-01-01T10:10:00+00:00</time> · Event demo-10 · Trace session-3</li></ol></details><details class="deny"><summary><b>Tool definition unconfirmed</b> · 1 alerts
         <span>docs / read_document · DENY</span>
         <small>Latest 2026-01-01T10:09:00+00:00</small></summary>
         <code>tool_manifest_required</code><p>Refresh tools/list in this session. Compare the returned definition and SHA-256 with the reviewed policy and stored pin.</p><ol><li><time>2026-01-01T10:09:00+00:00</time> · Event demo-9 · Trace session-3</li></ol></details><details class="review"><summary><b>Human review required</b> · 2 alerts

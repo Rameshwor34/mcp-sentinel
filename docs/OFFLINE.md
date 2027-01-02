@@ -562,3 +562,9 @@ The daily process remembers the last intact nonempty chain length and final hash
 On desktop, open the SQLite ledger and use **Ledger > Save checkpoint** or **Ledger > Compare checkpoint**. The check covers the whole ledger regardless of filters. Select the trusted file again after restarting.
 
 The sentinel-merkle-v1 JSON file stores only the format, event count and SHA-256 Merkle root. Leaves hash a zero byte followed by the raw event digest in sequence order. Parents hash byte 01 followed by the left and right digests. Unpaired nodes move up unchanged. Comparison verifies the full chain and the saved prefix, allowing later appends. The monitor reports checkpoint_mismatch for a conflicting prefix and unavailable for unreadable checkpoints or failed exports.
+
+## Investigate an unknown HTTP tool outcome
+
+A 502 response with rule_id upstream_response_unavailable means the gateway could not return a usable reply. Look up the returned event_id in the desktop viewer. A gateway/delivery denial can follow an allowed tool call. The upstream operation may have completed. Confirm its state before retrying a write.
+
+Check the server connection, configured frame limit and response headers. Send one decimal Content-Length on requests. The HTTP gateway accepts uncompressed replies with a single valid length, chunked transfer, or connection-close framing. It rejects conflicting framing, truncated declared bodies and repeated Content-Encoding headers. Custom Python senders also undergo JSON serialization and frame checks.

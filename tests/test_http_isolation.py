@@ -127,6 +127,11 @@ def test_frame_boundaries(tmp_path, monkeypatch):
                 "params"
             ]["name"]
             self.send_response(200)
+            if name == "partial":
+                self.send_header("Content-Length", "100")
+            if name == "duplicate":
+                self.send_header("Content-Encoding", "identity")
+                self.send_header("Content-Encoding", "gzip")
             if name == "compressed":
                 self.send_header("Content-Encoding", "gzip")
             self.end_headers()
@@ -145,9 +150,10 @@ def test_frame_boundaries(tmp_path, monkeypatch):
         with serve(handler) as address:
             assert post(address, "read", {}, ["invalid"])[0] == 400
             assert post(address, "read", {"Content-Encoding": "gzip"})[0] == 415
-            for name in ["large", "compressed"]:
+            for name in ["large", "compressed", "partial", "duplicate"]:
                 status, result = post(address, name, {})
                 assert status == 502
+                assert result["error"]["data"]["rule_id"] == "upstream_response_unavailable"
                 assert "127.0.0.1" not in str(result)
             assert post(address, "read", {})[0] == 200
 
@@ -431,3 +437,45 @@ def test_circuit_recovery(tmp_path):
     assert not error and start()[1] == "upstream_circuit_open"
     gate.finish(probe, True)
     assert start()[1] is None
+
+
+def test_delivery_limits(tmp_path, monkeypatch):
+    from cli.desktop import read_events
+
+    db = tmp_path / "audit.db"
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(db))
+    calls = []
+
+    def send(payload):
+        calls.append(payload)
+        return dict(jsonrpc="2.0", id=payload["id"], result={"value": "private" * 100})
+
+    handler = make_http_gateway_handler(
+        "desk", "unused", SentinelGatewayProcessor("desk"), upstream_sender=send,
+        max_frame_bytes=256,
+    )
+    with serve(handler) as address:
+        for headers, status in [
+            ([("Content-Length", "+2")], 400),
+            ([("Content-Length", "2"), ("Content-Length", "2")], 400),
+            ([("Content-Length", "2"), ("Content-Encoding", "identity"),
+              ("Content-Encoding", "gzip")], 415),
+        ]:
+            conn = HTTPConnection(*address, timeout=5)
+            try:
+                conn.putrequest("POST", "/")
+                for key, value in headers:
+                    conn.putheader(key, value)
+                conn.endheaders(b"{}")
+                response = conn.getresponse()
+                assert response.status == status
+                response.read()
+            finally:
+                conn.close()
+        assert not calls
+        status, body = post(address, "read", {})
+        assert status == 502 and len(calls) == 1
+        rows, _ = read_events(db)
+        assert rows[0]["event_id"] == body["error"]["data"]["event_id"]
+        assert rows[0]["rule_id"] == "upstream_response_unavailable"
+        assert "private" not in json.dumps([rows, body])
