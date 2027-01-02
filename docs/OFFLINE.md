@@ -87,3 +87,35 @@ python -m cli.main eval --shard 2 2
 ```
 
 Reports include per-category scores, expected allow/block counts and Wilson intervals. Check denominators before interpreting scores. Shards select cases by position starting at one. Run the complete suite for release thresholds. Comparisons assume stable case IDs. Changed outcomes across identical inputs warrant investigation, while deliberate policy edits may also explain a change. Timings are nanoseconds accumulated across profiled runs. This expands items 563â€“569, 572â€“573 and 579.
+
+## Configuration review and migration
+
+For roadmap 21â€“40, run a local review with masked config evidence. Scope is the selected server configs and config detectors. Use tool manifests separately for tool-level checks.
+
+```powershell
+python -m cli.main review --glossary
+python -m cli.main review .mcp.json --out baseline.json
+python -m cli.main review .mcp.json --baseline baseline.json --settings review.json --gate
+python -m cli.main review .mcp.json --server demo --rule CONFIG_SHELL_EXEC
+```
+
+Example review.json using a finding ID from baseline.json
+
+```json
+{"owners":{".":"platform"},"notes":{"ID":"Reviewed locally"},"exceptions":{"ID":{"reason":"Synthetic example","expires":"2028-01-01"}}}
+```
+
+The expiration date is the first local date when a finding returns. A gate returns 1 for newly active findings and 2 for incomplete input. Compare identical file, server and detector scopes. The notebook reports which dismissed IDs still match. Reports include server names, declared permissions, environment key names, reviewer text and paths. Avoid secrets in those fields.
+
+For roadmap 41â€“60, preview changes on disposable copies first. Only apply a trusted preview with the same input arguments. Use an installed Python environment containing Sentinel when launching outside the source checkout.
+
+```powershell
+python -m cli.main migrate --echo
+python -m cli.main migrate .mcp.json --server demo --stage staged
+python -m cli.main migrate .mcp.json --server demo --journal private-history --out preview.json
+python -m cli.main migrate .mcp.json --server demo --journal private-history --apply preview.json
+```
+
+Use `--restore PATH_TO_JOURNAL_ENTRY` in both the preview and apply steps to undo a change. To restore individual entries add `--server NAME`. Keep staged files and journals outside version control in a private directory. They contain original command and environment values. Receipts omit those values. Rotation retains five journals per config by default. Set `--keep` to adjust. Inputs must be strict UTF-8 JSON. Indentation, newline style and BOM are retained for typical consistently formatted files. Whitespace around individual values may change.
+
+Each replacement is atomic per file. A group of files is preflighted together but may be partially applied if interrupted. Review any .pending journal before proceeding. Compare its original and proposed fingerprints with the current preview's original fingerprint. Archive the pending file outside the journal once reconciled. Re-preview the remaining files. Avoid simultaneous writers. Existing wrappers are reported and skipped. The echo check runs a bundled synthetic child, never the commands in the input config.

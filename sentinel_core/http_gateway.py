@@ -72,7 +72,8 @@ def make_http_gateway_handler(
                 self.wfile.flush()
                 try:
                     remaining = int(self.headers.get("Content-Length", "0"))
-                    if 0 < remaining <= min(max_frame_bytes, 65536):
+                    # Discard limit is independent of the JSON parser limit.
+                    if 0 < remaining <= 65536:
                         self.connection.settimeout(0.1)
                         self.rfile.read1(remaining)
                 except (OSError, ValueError):

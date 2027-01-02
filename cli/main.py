@@ -373,6 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
+    sp_proxy.add_argument("--wrapper-version", choices=["1"], help=argparse.SUPPRESS)
     sp_proxy.add_argument("--agent-id", default="claude-host", help="Agent identity tag")
     sp_proxy.add_argument("upstream", nargs=argparse.REMAINDER, help="Upstream command after '--'")
     sp_proxy.set_defaults(func=_cmd_proxy)
@@ -504,6 +505,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     from cli.offline import register
     register(sub)
+    from cli.migrate import register as register_migration
+    register_migration(sub)
 
     return p
 

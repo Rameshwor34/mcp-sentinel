@@ -10,6 +10,7 @@ from sentinel_core import catalog_review, inventory, transcript
 from sentinel_core import archive_review, graph_review
 from sentinel_core.graph import build_quantai_reference_graph
 from sentinel_core.eval_harness import compare_runs
+from sentinel_core import scan_review
 
 
 def load(path):
@@ -18,6 +19,13 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "review":
+        if args.glossary:
+            return scan_review.glossary()
+        if not args.files or (args.gate and not args.baseline):
+            raise ValueError("select files and supply a baseline for gating")
+        return scan_review.review(args.files,load(args.settings) if args.settings else None,
+                                  load(args.baseline) if args.baseline else None,args.server,args.rule)
     if args.action == "eval-diff":
         return compare_runs([load(path) for path in args.files])
     if args.action == "storage-review":
@@ -72,12 +80,18 @@ def execute(args):
 
 def run(args):
     try:
-        data = json.dumps(execute(args), indent=2, allow_nan=False)
+        result = execute(args)
+        data = json.dumps(result, indent=2, allow_nan=False)
         if args.out:
             with args.out.open("x", encoding="utf8") as stream:
                 stream.write(data + "\n")
         else:
             print(data)
+        if args.action == "review" and not args.glossary:
+            if result["errors"]:
+                return 2
+            if args.gate and result["introduced"]:
+                return 1
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError,
             OverflowError, sqlite3.Error, ET.ParseError) as err:
@@ -92,6 +106,14 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    review = command("review", "Review masked config findings against a previous report")
+    review.add_argument("files",type=Path,nargs="*")
+    review.add_argument("--settings",type=Path,help="owners, notes and dated exceptions JSON")
+    review.add_argument("--baseline",type=Path,help="previous report with identical scope")
+    review.add_argument("--server")
+    review.add_argument("--rule",choices=sorted(scan_review.glossary()))
+    review.add_argument("--gate",action="store_true",help="return 1 for new active findings")
+    review.add_argument("--glossary",action="store_true")
     compare = command("eval-diff", "Compare chronological evaluation reports by case ID")
     compare.add_argument("files", type=Path, nargs="+")
     inv = command("inventory", "Inspect named configs and selected profile roots without launching servers")
