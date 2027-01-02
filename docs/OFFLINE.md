@@ -189,3 +189,28 @@ python -m cli.main incidents cases.db --exercise --postmortem CASE_ID review.md
 For create.json use `{"action":"create","owner":"team","actor":"sam","title":"Demo","events":["EVENT_ID"]}`. Local defaults assign critical for confirmed_loss true, high for a denial or three or more traces, medium for more than two affected names, otherwise low. Check those defaults against local practice.
 
 Other actions include id, version and actor. Use `{"id":"CASE_ID","version":1,"actor":"sam","action":"advance","to":"investigating"}` to start. The subsequent stages are contained, recovered and closed. Actions title, owner, note and factor take text. Link takes other with a related case ID. Task takes text and kind (containment, recovery or followup). Followups require due as YYYY-MM-DD. Complete takes the exact task text. Containment and recovery each require completed criteria. All tasks must be done before closure. Closed cases stay searchable.
+
+## SDK sessions and API contracts
+
+For items 521â€“560 run the fictional Python client or generate an offline reference.
+
+```powershell
+python -m sdks.python.mcp_sentinel_sdk
+python -m cli.main contract --html reference.html --types api.d.ts --out contract.json
+python -m cli.main contract --previous earlier-openapi.json --coverage tested.json
+node tests/sdk_contract.mjs
+```
+
+The last command uses a local Node installation with TypeScript stripping (tested on Node 24). It intercepts fetch with fictional data. The Python client uses only the standard library and Sentinel. Supply a JSON array of tested operations such as `["GET /healthz"]` for a coverage comparison. Type declarations model the supported object, array, primitive and nullable shapes. Unknown shapes become unknown. The source checkout supports comparison with TypeScript routes. The Python wheel includes the control plane specification.
+
+```python
+from sdks.python.mcp_sentinel_sdk import SentinelClient, deadline, correlation
+
+with SentinelClient() as client, deadline(5), correlation("local-review"):
+    for event in client.events(size=25):
+        print(event["seq"])
+```
+
+Use `from_config` with a JSON file containing base_url and timeout. Pass credentials separately. Optional before and after callbacks receive masked request metadata. Use `async_call("health")` for a single request in an asyncio worker. The shared deadline limits remaining socket timeout and checks elapsed time after return. It cannot forcibly cancel a running transport. Set record=True to keep masked responses keyed by request path and call save with a new local path. Review fixtures for unrecognized sensitive data before sharing.
+
+The events API accepts limit from 1 to 500 and an exclusive before sequence number. An intermediate page looks like `{"events":[{"seq":2}],"next_before":2}`. The final page can return `{"events":[{"seq":1}],"next_before":null}`. An empty page has events set to an empty array. Both clients accept an omitted final cursor. Bad pagination returns HTTP 400 with error invalid_page. Readiness failures return 503 with ready false and either audit status or error. An unknown route returns 404 with an error field. SDK TransportError covers HTTP and connection failures. ValidationError covers invalid shapes and arguments.

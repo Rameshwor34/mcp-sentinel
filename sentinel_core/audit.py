@@ -144,11 +144,12 @@ class AuditLedger:
             )
         return event
 
-    def list_events(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_events(self, limit: int = 100, *, before: int | None = None) -> List[Dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM security_events ORDER BY seq DESC LIMIT ?", (limit,)
-            ).fetchall()
+            where = " WHERE seq < ?" if before is not None else ""
+            params = (before, limit) if before is not None else (limit,)
+            rows = conn.execute("SELECT * FROM security_events" + where +
+                                " ORDER BY seq DESC LIMIT ?", params).fetchall()
         results: List[Dict[str, Any]] = []
         for r in rows:
             results.append(

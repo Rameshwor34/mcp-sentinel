@@ -1,4 +1,5 @@
 """Offline, read-only inspection commands with optional new output files."""
+
 import csv
 import json
 import sys
@@ -15,6 +16,7 @@ from sentinel_core import export_mask
 from sentinel_core import lineage
 from sentinel_core import incidents
 from sentinel_core import reviewer
+from sentinel_core import contracts
 from sentinel_core.governance import ApprovalQueue
 
 
@@ -24,6 +26,22 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "contract":
+        spec = load(args.spec)
+        result = contracts.inspect(
+            spec,
+            load(args.previous) if args.previous else None,
+            load(args.coverage) if args.coverage else None,
+        )
+        for path, render in (
+            (args.html, contracts.explorer),
+            (args.types, contracts.declarations),
+        ):
+            if path:
+                document = render(spec)
+                with path.open("x", encoding="utf8") as stream:
+                    stream.write(document)
+        return result
     if args.action == "reviews":
         if args.training:
             if args.change or args.policy:
@@ -31,19 +49,28 @@ def execute(args):
             return reviewer.training(args.db)
         if not args.db.is_file() or (args.change and args.out):
             raise ValueError("select existing queue and export separately")
-        return reviewer.board(ApprovalQueue(args.db),load(args.policy) if args.policy else None,
-                              load(args.change) if args.change else None,args.one)
+        return reviewer.board(
+            ApprovalQueue(args.db),
+            load(args.policy) if args.policy else None,
+            load(args.change) if args.change else None,
+            args.one,
+        )
     if args.action == "incidents":
         if args.change and (args.postmortem or args.out):
             raise ValueError("export reports separately from edits")
-        report = incidents.board(args.db, exercise=args.exercise,
-                                 change=load(args.change) if args.change else None,
-                                 rows=load(args.alerts)["rows"] if args.alerts else (),
-                                 since=args.since, search=args.search, archived=args.archived)
+        report = incidents.board(
+            args.db,
+            exercise=args.exercise,
+            change=load(args.change) if args.change else None,
+            rows=load(args.alerts)["rows"] if args.alerts else (),
+            since=args.since,
+            search=args.search,
+            archived=args.archived,
+        )
         if args.postmortem:
             key, dest = args.postmortem
-            document = incidents.markdown(report,key)
-            with Path(dest).open("x",encoding="utf8") as stream:
+            document = incidents.markdown(report, key)
+            with Path(dest).open("x", encoding="utf8") as stream:
                 stream.write(document)
         return report
     if args.action == "lineage":
@@ -51,11 +78,23 @@ def execute(args):
             return lineage.example()
         if not args.file:
             raise ValueError("expected a lineage file")
-        result = lineage.inspect(load(args.file),focus=args.focus,depth=args.depth,label=args.label,
-                                 previous=load(args.previous) if args.previous else None)
+        result = lineage.inspect(
+            load(args.file),
+            focus=args.focus,
+            depth=args.depth,
+            label=args.label,
+            previous=load(args.previous) if args.previous else None,
+        )
         if args.evidence:
-            with args.evidence.open("x",encoding="utf8") as stream:
-                json.dump({"events":[r["id"] for r in result["events"]],"links":result["links"]},stream,indent=2)
+            with args.evidence.open("x", encoding="utf8") as stream:
+                json.dump(
+                    {
+                        "events": [r["id"] for r in result["events"]],
+                        "links": result["links"],
+                    },
+                    stream,
+                    indent=2,
+                )
         return result
     if args.action == "mask":
         if args.demo and (args.file or args.policy):
@@ -63,27 +102,42 @@ def execute(args):
         if not args.demo and not args.file:
             raise ValueError("choose demo or file")
         data = export_mask.EXAMPLE if args.demo else load(args.file)
-        clean, report = export_mask.clean(data,load(args.policy) if args.policy else None)
+        clean, report = export_mask.clean(
+            data, load(args.policy) if args.policy else None
+        )
         if args.export:
-            with args.export.open("x",encoding="utf8") as stream:
-                json.dump(clean,stream,indent=2)
+            with args.export.open("x", encoding="utf8") as stream:
+                json.dump(clean, stream, indent=2)
         if args.demo:
-            report.update(original=data,preview=clean)
+            report.update(original=data, preview=clean)
         return report
     if args.action == "review":
         if args.glossary:
             return scan_review.glossary()
         if not args.files or (args.gate and not args.baseline):
             raise ValueError("select files and supply a baseline for gating")
-        return scan_review.review(args.files,load(args.settings) if args.settings else None,
-                                  load(args.baseline) if args.baseline else None,args.server,args.rule)
+        return scan_review.review(
+            args.files,
+            load(args.settings) if args.settings else None,
+            load(args.baseline) if args.baseline else None,
+            args.server,
+            args.rule,
+        )
     if args.action == "eval-diff":
         return compare_runs([load(path) for path in args.files])
     if args.action == "storage-review":
-        return archive_review.storage(args.file, args.baseline, args.rehearse, args.minimum_free)
+        return archive_review.storage(
+            args.file, args.baseline, args.rehearse, args.minimum_free
+        )
     if args.action == "investigate":
-        report = archive_review.investigate(args.file, args.trace, args.anchor, args.neighbors,
-                                            args.gap, load(args.case) if args.case else None)
+        report = archive_review.investigate(
+            args.file,
+            args.trace,
+            args.anchor,
+            args.neighbors,
+            args.gap,
+            load(args.case) if args.case else None,
+        )
         if args.handoff:
             with args.handoff.open("x", encoding="utf8") as stream:
                 json.dump(report["handoff"], stream, indent=2)
@@ -95,8 +149,14 @@ def execute(args):
             graph = load(args.file)
         else:
             graph = build_quantai_reference_graph().to_dict()
-        result = graph_review.explore(graph, args.start, args.target, args.hops, args.relation,
-                                      load(args.previous) if args.previous else None)
+        result = graph_review.explore(
+            graph,
+            args.start,
+            args.target,
+            args.hops,
+            args.relation,
+            load(args.previous) if args.previous else None,
+        )
         if args.graphml:
             graph_review.graphml(graph, args.graphml, args.relation)
         return result
@@ -105,9 +165,16 @@ def execute(args):
             return inventory.fixture(args.fixture)
         if not (args.home or args.workspace or args.files):
             raise ValueError("select --home, --workspace or a file")
-        return inventory.inventory(args.home, args.workspace, args.boundary, args.exclude,
-                                   args.budget, args.cwd, load(args.previous) if args.previous else None,
-                                   args.files)
+        return inventory.inventory(
+            args.home,
+            args.workspace,
+            args.boundary,
+            args.exclude,
+            args.budget,
+            args.cwd,
+            load(args.previous) if args.previous else None,
+            args.files,
+        )
     if args.action == "transcript":
         with args.file.open(encoding="utf-8-sig") as stream:
             report = transcript.analyze(stream)
@@ -120,11 +187,19 @@ def execute(args):
         report = catalog_review.review(load(args.file), args.search)
         if args.csv:
             with args.csv.open("x", newline="", encoding="utf8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=["tool","pointer","type","depth"])
+                writer = csv.DictWriter(
+                    stream, fieldnames=["tool", "pointer", "type", "depth"]
+                )
                 writer.writeheader()
                 for row in report["fields"]:
-                    writer.writerow({k: "'" + str(v) if str(v).lstrip().startswith(("=", "+", "-", "@"))
-                                     else v for k,v in row.items()})
+                    writer.writerow(
+                        {
+                            k: "'" + str(v)
+                            if str(v).lstrip().startswith(("=", "+", "-", "@"))
+                            else v
+                            for k, v in row.items()
+                        }
+                    )
         return report
     raise ValueError("unknown action")
 
@@ -149,9 +224,21 @@ def run(args):
             if result["failures"]:
                 return 1
         return 0
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError,
-            OverflowError, sqlite3.Error, ET.ParseError) as err:
-        print(f"{args.action}: {type(err).__name__}. Check input format and output paths.", file=sys.stderr)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+        sqlite3.Error,
+        ET.ParseError,
+    ) as err:
+        print(
+            f"{args.action}: {type(err).__name__}. Check input format and output paths.",
+            file=sys.stderr,
+        )
         return 2
 
 
@@ -162,77 +249,151 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
-    reviews = command("reviews","Triage and review requests in a local approval database")
-    reviews.add_argument("db",type=Path)
-    reviews.add_argument("--training",action="store_true",help="create a new fictional queue")
-    reviews.add_argument("--policy",type=Path)
-    reviews.add_argument("--change",type=Path,help="apply a reviewed local JSON action")
-    reviews.add_argument("--one",action="store_true")
-    cases = command("incidents","Manage local incident records and shift handoffs")
-    cases.add_argument("db",type=Path)
-    cases.add_argument("--exercise",action="store_true")
-    cases.add_argument("--change",type=Path,help="apply one JSON action")
-    cases.add_argument("--alerts",type=Path,help="investigate report for creating an incident")
-    cases.add_argument("--since",help="ISO timestamp for shift handoff")
-    cases.add_argument("--archived",action="store_true")
-    cases.add_argument("--search",default="")
-    cases.add_argument("--postmortem",nargs=2,metavar=("ID","NEW_MARKDOWN"))
-    flow = command("lineage","Trace sensitivity categories in a local field transfer history")
-    flow.add_argument("file",type=Path,nargs="?")
-    flow.add_argument("--example",action="store_true")
-    flow.add_argument("--focus",help="trace ancestors of an event ID")
-    flow.add_argument("--depth",type=int,default=50)
+    contract = command(
+        "contract",
+        "Compare local API definitions, preview requests and generate reference files",
+    )
+    contract.add_argument("--spec", type=Path, default=contracts.server.OPENAPI_SPEC)
+    contract.add_argument("--previous", type=Path)
+    contract.add_argument("--html", type=Path)
+    contract.add_argument("--types", type=Path)
+    contract.add_argument(
+        "--coverage", type=Path, help="JSON array of tested METHOD /path strings"
+    )
+    reviews = command(
+        "reviews", "Triage and review requests in a local approval database"
+    )
+    reviews.add_argument("db", type=Path)
+    reviews.add_argument(
+        "--training", action="store_true", help="create a new fictional queue"
+    )
+    reviews.add_argument("--policy", type=Path)
+    reviews.add_argument(
+        "--change", type=Path, help="apply a reviewed local JSON action"
+    )
+    reviews.add_argument("--one", action="store_true")
+    cases = command("incidents", "Manage local incident records and shift handoffs")
+    cases.add_argument("db", type=Path)
+    cases.add_argument("--exercise", action="store_true")
+    cases.add_argument("--change", type=Path, help="apply one JSON action")
+    cases.add_argument(
+        "--alerts", type=Path, help="investigate report for creating an incident"
+    )
+    cases.add_argument("--since", help="ISO timestamp for shift handoff")
+    cases.add_argument("--archived", action="store_true")
+    cases.add_argument("--search", default="")
+    cases.add_argument("--postmortem", nargs=2, metavar=("ID", "NEW_MARKDOWN"))
+    flow = command(
+        "lineage", "Trace sensitivity categories in a local field transfer history"
+    )
+    flow.add_argument("file", type=Path, nargs="?")
+    flow.add_argument("--example", action="store_true")
+    flow.add_argument("--focus", help="trace ancestors of an event ID")
+    flow.add_argument("--depth", type=int, default=50)
     flow.add_argument("--label")
-    flow.add_argument("--previous",type=Path)
-    flow.add_argument("--evidence",type=Path)
-    mask = command("mask","Inspect a JSON artifact and optionally export a masked copy")
-    mask.add_argument("file",type=Path,nargs="?")
-    mask.add_argument("--policy",type=Path,help="masking settings JSON")
-    mask.add_argument("--demo",action="store_true",help="show synthetic input and masked output")
-    mask.add_argument("--export",type=Path,help="create new sanitized JSON file")
-    review = command("review", "Review masked config findings against a previous report")
-    review.add_argument("files",type=Path,nargs="*")
-    review.add_argument("--settings",type=Path,help="owners, notes and dated exceptions JSON")
-    review.add_argument("--baseline",type=Path,help="previous report with identical scope")
+    flow.add_argument("--previous", type=Path)
+    flow.add_argument("--evidence", type=Path)
+    mask = command(
+        "mask", "Inspect a JSON artifact and optionally export a masked copy"
+    )
+    mask.add_argument("file", type=Path, nargs="?")
+    mask.add_argument("--policy", type=Path, help="masking settings JSON")
+    mask.add_argument(
+        "--demo", action="store_true", help="show synthetic input and masked output"
+    )
+    mask.add_argument("--export", type=Path, help="create new sanitized JSON file")
+    review = command(
+        "review", "Review masked config findings against a previous report"
+    )
+    review.add_argument("files", type=Path, nargs="*")
+    review.add_argument(
+        "--settings", type=Path, help="owners, notes and dated exceptions JSON"
+    )
+    review.add_argument(
+        "--baseline", type=Path, help="previous report with identical scope"
+    )
     review.add_argument("--server")
-    review.add_argument("--rule",choices=sorted(scan_review.glossary()))
-    review.add_argument("--gate",action="store_true",help="return 1 for new active findings")
-    review.add_argument("--glossary",action="store_true")
-    compare = command("eval-diff", "Compare chronological evaluation reports by case ID")
+    review.add_argument("--rule", choices=sorted(scan_review.glossary()))
+    review.add_argument(
+        "--gate", action="store_true", help="return 1 for new active findings"
+    )
+    review.add_argument("--glossary", action="store_true")
+    compare = command(
+        "eval-diff", "Compare chronological evaluation reports by case ID"
+    )
     compare.add_argument("files", type=Path, nargs="+")
-    inv = command("inventory", "Inspect named configs and selected profile roots without launching servers")
+    inv = command(
+        "inventory",
+        "Inspect named configs and selected profile roots without launching servers",
+    )
     inv.add_argument("files", nargs="*", type=Path)
     inv.add_argument("--home", type=Path, help="relocated user profile root")
     inv.add_argument("--workspace", type=Path)
     inv.add_argument("--boundary", type=Path, help="inclusive ancestor search limit")
     inv.add_argument("--exclude", type=Path, action="append", default=[])
-    inv.add_argument("--cwd", type=Path, action="append", default=[], help="preview script resolution here")
-    inv.add_argument("--budget", type=int, default=4194304, help="maximum aggregate config bytes")
-    inv.add_argument("--previous", type=Path, help="compare with an earlier inventory JSON")
-    inv.add_argument("--fixture", type=Path, help="create an empty profile tree in a new folder instead")
+    inv.add_argument(
+        "--cwd",
+        type=Path,
+        action="append",
+        default=[],
+        help="preview script resolution here",
+    )
+    inv.add_argument(
+        "--budget", type=int, default=4194304, help="maximum aggregate config bytes"
+    )
+    inv.add_argument(
+        "--previous", type=Path, help="compare with an earlier inventory JSON"
+    )
+    inv.add_argument(
+        "--fixture",
+        type=Path,
+        help="create an empty profile tree in a new folder instead",
+    )
     trace = command("transcript", "Inspect a saved MCP JSONL session")
     trace.add_argument("file", type=Path)
     trace.add_argument("--svg", type=Path, help="create sequence diagram")
-    diff = command("manifest-diff", "Compare two or more tools/list snapshots in chronological order")
+    diff = command(
+        "manifest-diff",
+        "Compare two or more tools/list snapshots in chronological order",
+    )
     diff.add_argument("files", nargs="+", type=Path)
-    schema = command("schema-review", "Inspect fields and common constraints in a tools/list snapshot")
+    schema = command(
+        "schema-review",
+        "Inspect fields and common constraints in a tools/list snapshot",
+    )
     schema.add_argument("file", type=Path)
-    schema.add_argument("--search", default="", help="filter field rows by tool or pointer")
+    schema.add_argument(
+        "--search", default="", help="filter field rows by tool or pointer"
+    )
     schema.add_argument("--csv", type=Path, help="create CSV field inventory")
     storage = command("storage-review", "Inspect a local SQLite snapshot read-only")
     storage.add_argument("file", type=Path)
-    storage.add_argument("--baseline", type=Path, help="compare table definitions with another database")
-    storage.add_argument("--rehearse", action="store_true", help="test restoring a temporary copy")
-    storage.add_argument("--minimum-free", type=int, default=0, help="headroom threshold in bytes")
+    storage.add_argument(
+        "--baseline", type=Path, help="compare table definitions with another database"
+    )
+    storage.add_argument(
+        "--rehearse", action="store_true", help="test restoring a temporary copy"
+    )
+    storage.add_argument(
+        "--minimum-free", type=int, default=0, help="headroom threshold in bytes"
+    )
     audit = command("investigate", "Read an audit archive without initializing tables")
     audit.add_argument("file", type=Path)
     audit.add_argument("--trace")
     audit.add_argument("--anchor", help="ISO timestamp with timezone")
-    audit.add_argument("--neighbors", type=int, help="events on either side of the nearest event")
+    audit.add_argument(
+        "--neighbors", type=int, help="events on either side of the nearest event"
+    )
     audit.add_argument("--gap", type=float, default=60, help="gap threshold in seconds")
-    audit.add_argument("--case", type=Path, help="load filters, bookmarks and questions from JSON")
-    audit.add_argument("--handoff", type=Path, help="write references and questions only")
-    graph = command("explore", "Explore a graph snapshot or the built-in QuantAI example")
+    audit.add_argument(
+        "--case", type=Path, help="load filters, bookmarks and questions from JSON"
+    )
+    audit.add_argument(
+        "--handoff", type=Path, help="write references and questions only"
+    )
+    graph = command(
+        "explore", "Explore a graph snapshot or the built-in QuantAI example"
+    )
     inputs = graph.add_mutually_exclusive_group()
     inputs.add_argument("--file", type=Path, help="SentinelGraph JSON")
     inputs.add_argument("--fixture", type=Path, help="node and edge text file")

@@ -7,7 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 from .audit import AuditLedger
 from .enterprise_audit_compliance import COMPLIANCE_FRAMEWORK_CATALOG, generate_compliance_crosswalk
@@ -103,8 +103,9 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             events = AuditLedger().list_events(limit=5000)
             drifts = len(ManifestPinStore().list_drifts(limit=500))
             blocked = sum(1 for e in events if e.get("decision") in ("DENY", "REQUIRE_HITL"))
-            dlp_hits = sum(1 for e in events if e.get("dlp_redacted") or "dlp" in str(e.get("reason", "")).lower())
-            self._send_json(build_ciso_kpi_summary(len(events), blocked, dlp_hits, drifts, avg_latency_ms=0.0))
+            dlp_hits = sum(e["redacted_count"] for e in events)
+            mean = sum(e["gateway_latency_ms"] for e in events) / max(1,len(events))
+            self._send_json(build_ciso_kpi_summary(len(events), blocked, dlp_hits, drifts, avg_latency_ms=mean))
             return
 
         if path == "/openapi.json":
@@ -127,8 +128,18 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/events":
-            ledger = AuditLedger()
-            self._send_json({"events": ledger.list_events(limit=100)})
+            try:
+                query = parse_qs(urlparse(self.path).query, keep_blank_values=True, max_num_fields=10)
+                limit = int(query.get("limit", ["100"])[0])
+                before = int(query["before"][0]) if "before" in query else None
+                if not 1 <= limit <= 500 or (before is not None and not 1 <= before < 2**63):
+                    raise ValueError
+            except ValueError:
+                self._send_json({"error":"invalid_page"}, status=400)
+                return
+            events = AuditLedger().list_events(limit=limit+1,before=before)
+            self._send_json({"events":events[:limit],
+                             "next_before":events[limit-1]["seq"] if len(events)>limit else None})
             return
 
         if path == "/api/audit/verify":

@@ -1,0 +1,21 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { SentinelClient } from "../sdks/typescript/index.ts";
+const data = JSON.parse(readFileSync(new URL("../docs/openapi.json", import.meta.url)));
+let count = 0;
+globalThis.fetch = async url => {
+  const path = new URL(url).pathname;
+  const response = data.paths[path].get.responses["200"].content["application/json"].example;
+  if (path !== "/api/events") return Response.json(response);
+  count += 1;
+  return Response.json(count === 1 ? { events:[{seq:2}],next_before:2 } : {events:[{seq:1}]});
+};
+const client = new SentinelClient();
+assert.equal((await client.health()).status,"ok");
+assert.equal((await client.verifyAudit()).valid,true);
+assert.equal((await client.enterpriseStatus()).compliance_frameworks,15);
+assert.equal((await client.cisoKpi()).total_calls,0);
+assert.equal((await client.complianceCrosswalk()).frameworks_covered,15);
+const events = [];
+for await (const row of client.events(1)) events.push(row.seq);
+assert.deepEqual(events,[2,1]);

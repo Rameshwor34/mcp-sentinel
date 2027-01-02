@@ -42,6 +42,38 @@ export class SentinelClient {
     return this.getJson<SentinelHealth>("/healthz");
   }
 
+  enterpriseStatus(): Promise<Record<string, unknown>> {
+    return this.getJson<Record<string, unknown>>("/api/enterprise/status");
+  }
+
+  verifyAudit(): Promise<Record<string, unknown>> {
+    return this.getJson<Record<string, unknown>>("/api/audit/verify");
+  }
+
+  async *events(limit = 100): AsyncGenerator<Record<string, unknown>> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new RangeError("Page size must be within 1..500");
+    }
+    let before: number | undefined;
+    for (;;) {
+      const query = new URLSearchParams({ limit: String(limit) });
+      if (before !== undefined) query.set("before", String(before));
+      const page = await this.getJson<{
+        events: Record<string, unknown>[];
+        next_before?: number | null;
+      }>("/api/events" + "?" + query);
+      if (!Array.isArray(page.events)) throw new Error("Missing events list");
+      const cursor = page.next_before;
+      if (cursor != null && (!Number.isSafeInteger(cursor) || cursor <= 0 ||
+          !page.events.length || (before !== undefined && cursor >= before))) {
+        throw new Error("Invalid audit cursor");
+      }
+      yield* page.events;
+      if (cursor == null) break;
+      before = cursor;
+    }
+  }
+
   cisoKpi(): Promise<CisoKpiSummary> {
     return this.getJson<CisoKpiSummary>("/api/ciso/kpi");
   }
