@@ -131,7 +131,7 @@ def rehearsal(seed=42, repeats=2, registry=None, previous=None, ratio=1.5):
             trial = Path(root) / "trial"
             trial.mkdir()
             results = [
-                run_evaluation_suite(DEFAULT_SUITE, profile=True)
+                run_evaluation_suite(DEFAULT_SUITE, profile=True, scratch=trial)
                 for _ in range(repeats)
             ]
             runs = compare_runs(results) if repeats > 1 else None
@@ -203,4 +203,26 @@ def rehearsal(seed=42, repeats=2, registry=None, previous=None, ratio=1.5):
         metrics=results[0]["metrics"],
         comparison=runs,
         smallest_refusal=minimal,
+    )
+
+
+def heatmap(report):
+    from html import escape
+
+    coverage = report["fixtures"]["coverage"]
+    rows = []
+    for category, counts in coverage.items():
+        cells = []
+        for outcome in ("allow", "block"):
+            n = counts[outcome]
+            level = "many" if n > 4 else "some" if n else "missing"
+            cells.append(f'<td class="{level}">{n or "Untested"}</td>')
+        rows.append(f'<tr><th scope="row">{escape(category)}</th>{"".join(cells)}</tr>')
+    return (
+        '<!doctype html><html lang="en"><meta charset="utf-8"><title>Evaluation coverage</title>'
+        "<style>body{font:16px/1.5 system-ui;color:#143343;max-width:45rem;margin:3rem auto}table{width:100%}td,th{padding:.6rem;text-align:center}th{text-align:left}.missing{background:#ffdfbc}.some{background:#c6ede5}.many{background:#006451;color:white}</style>"
+        "<h1>Evaluation coverage</h1><p>Counts by expected decision. Dark green marks five or more cases. Orange marks gaps.</p>"
+        "<table><thead><tr><th>Category</th><th>Allow</th><th>Block</th></tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table></html>"
     )

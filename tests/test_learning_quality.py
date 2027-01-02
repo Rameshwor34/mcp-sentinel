@@ -50,6 +50,28 @@ def test_docs(tmp_path):
     changes.mkdir()
     (changes / "sdk.42.md").write_text("Updated client")
     report = learning.check_docs(tmp_path, fragments=changes, verify=True)
-    assert main(["docs","--root",str(tmp_path),"--verify"])==1
+    assert main(["docs", "--root", str(tmp_path), "--verify"]) == 1
     assert report["broken"] and report["terminology"] and not report["verified"]
     assert "## sdk" in report["release_notes"]
+
+
+def test_trial_detects_residue_and_reports_gaps(tmp_path, monkeypatch):
+    run = quality.run_evaluation_suite
+
+    def residue(*args, **kwargs):
+        (kwargs["scratch"] / "unexpected").touch()
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(quality, "run_evaluation_suite", residue)
+    page = tmp_path / "coverage.html"
+    output = tmp_path / "result"
+    assert (
+        main(["rehearse", "--repeats", "1", "--out", str(output), "--html", str(page)])
+        == 1
+    )
+    report = json.loads(output.read_text())
+    assert not report["checks"]["empty_before_cleanup"]
+    assert report["checks"]["temporary_directory_removed"]
+    assert page.read_text().count('class="missing"') == sum(
+        len(row["missing"]) for row in report["fixtures"]["coverage"].values()
+    )

@@ -329,3 +329,14 @@ With `schema-review --examples`, each bound includes a validated field example,
 a validation error or a reason for skipping it. The generated boundary values
 share a 256 KiB JSON budget. Use `lineage flow.json --html flow.html` to follow
 links between visible events. Each mutually reachable group appears once.
+
+### Report files
+
+Use `trends data.json --html activity.html --baseline-out aggregate.json --out run.json`.
+The HTML report shows local hourly gaps, daily changes against previous matching
+weekdays, latency, remaining error allowance and estimated Python memory for
+retained aggregates. The baseline file omits event IDs. Pass the full report as
+`--previous run.json` to preserve revisions to the config's feedback map, or
+use `--previous aggregate.json --freeze` for a portable reference. Starting a
+new run without a reference resets the learned state and preserves old files.
+Use `rehearse --html coverage.html` for expected decision counts and coverage gaps.

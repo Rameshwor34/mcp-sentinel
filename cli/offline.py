@@ -48,13 +48,17 @@ def execute(args):
                 stream.write(result["release_notes"])
         return result
     if args.action == "rehearse":
-        return quality.rehearsal(
+        result = quality.rehearsal(
             args.seed,
             args.repeats,
             args.registry,
             load(args.previous) if args.previous else None,
             args.ratio,
         )
+        if args.html:
+            with args.html.open("x", encoding="utf8") as stream:
+                stream.write(quality.heatmap(result))
+        return result
     if args.action == "maintenance":
         if args.benchmark is not None:
             return maintenance.benchmark(args.benchmark)
@@ -218,7 +222,7 @@ def execute(args):
             return trends.fixture()
         if not args.file or (args.freeze and not args.previous):
             raise ValueError("input and frozen reference required")
-        return trends.report(
+        result = trends.report(
             load(args.file),
             load(args.config) if args.config else None,
             load(args.previous) if args.previous else None,
@@ -226,6 +230,20 @@ def execute(args):
             unit=args.unit,
             freeze=args.freeze,
         )
+        if args.html:
+            with args.html.open("x", encoding="utf8") as stream:
+                stream.write(trends.render(result))
+        if args.baseline_out:
+            with args.baseline_out.open("x", encoding="utf8") as stream:
+                json.dump(
+                    {
+                        "baseline": result["baseline"],
+                        "objective_history": result["objective_history"],
+                    },
+                    stream,
+                    indent=2,
+                )
+        return result
     if args.action == "contract":
         spec = load(args.spec)
         result = contracts.inspect(
@@ -577,6 +595,7 @@ def register(sub):
         "rehearse",
         "Run offline component checks and compare local timing and allocation baselines",
     )
+    release.add_argument("--html", type=Path)
     release.add_argument("--seed", type=int, default=42)
     release.add_argument("--repeats", type=int, default=2)
     release.add_argument("--registry", type=Path)
@@ -650,6 +669,8 @@ def register(sub):
     trend.add_argument("file", nargs="?", type=Path)
     trend.add_argument("--example", action="store_true")
     trend.add_argument("--previous", type=Path)
+    trend.add_argument("--html", type=Path)
+    trend.add_argument("--baseline-out", type=Path)
     trend.add_argument("--freeze", action="store_true")
     trend.add_argument("--hours", type=float)
     trend.add_argument("--unit", choices=["s", "ms"], default="ms")

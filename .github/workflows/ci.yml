@@ -17,7 +17,7 @@ jobs:
       - name: Install pytest
         run: python -m pip install --upgrade pip pytest
       - name: Run unit & security invariant tests
-        run: pytest -v
+        run: python -m pytest -v
       - name: Run reproducible RedTeam evaluation harness
         run: python -m cli.main eval --fail-under-f1 0.85
       - name: Run Graph RBCO prototype check

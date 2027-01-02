@@ -142,6 +142,22 @@ def dashboard_check(browser, root):
             thread.join(2)
 
 
+def trends_check(browser, root):
+    from sentinel_core import trends
+
+    data = trends.fixture()
+    data["rows"].pop(-4)
+    file = root / "metrics.html"
+    file.write_text(trends.render(trends.report(data)), encoding="utf8")
+    page = browser.new_page(viewport={"width": 340, "height": 760})
+    page.goto(file.as_uri())
+    assert page.locator("li").count() == 48
+    assert page.locator(".gap").count() == 1
+    assert page.locator(".gap").bounding_box()["height"] > 100
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.close()
+
+
 def plan_check(browser, root):
     from sentinel_core import planner
 
@@ -177,6 +193,7 @@ if __name__ == "__main__":
             channel=os.environ.get("BROWSER_CHANNEL", "msedge"), headless=True
         )
         editor_check(browser, Path(tmp))
+        trends_check(browser, Path(tmp))
         plan_check(browser, Path(tmp))
         dashboard_check(browser, Path(tmp))
         browser.close()

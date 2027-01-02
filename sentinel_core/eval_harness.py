@@ -99,7 +99,7 @@ def compare_runs(reports):
 
 
 def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False, *,
-                         shard: tuple[int,int] = (1,1), profile: bool = False) -> Dict[str, Any]:
+                         shard: tuple[int,int] = (1,1), profile: bool = False, scratch: Path | None = None) -> Dict[str, Any]:
     """Run all labeled attack & benign MCP test cases and compute empirical metrics."""
     cases = load_suite(suite_path)
     part, count = shard
@@ -112,7 +112,7 @@ def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False, *,
     details: List[Dict[str, Any]] = []
     auth_secret = "eval-only-ephemeral-secret-key-do-not-use-in-prod"
 
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         db = Path(tmp) / "eval.db"
         pin_store = ManifestPinStore(db)
         policy = PolicyEngine(PolicyConfig(max_order_usd=50_000.0))

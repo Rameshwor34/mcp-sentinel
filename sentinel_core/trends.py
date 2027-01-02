@@ -152,6 +152,18 @@ def report(data, config=None, prior=None, window=None, unit="ms", freeze=False):
     current = {k: stats(v) for k, v in latencies.items()}
     baseline = previous if freeze and prior else current
     profiles, alerts = {}, []
+    ledger = list((prior or {}).get("feedback_ledger", []))
+    feedback = {item["event"]: item["classification"] for item in ledger}
+    for ident, classification in config.get("feedback", {}).items():
+        if not isinstance(classification, str) or not classification.strip():
+            raise ValueError("expected nonempty feedback")
+        if feedback.get(ident) != classification:
+            ledger.append(
+                dict(
+                    event=ident, classification=classification, revision=len(ledger) + 1
+                )
+            )
+            feedback[ident] = classification
     trials = Counter()
     for tool, values in samples.items():
         ref = previous.get(tool, current[tool])
@@ -175,11 +187,22 @@ def report(data, config=None, prior=None, window=None, unit="ms", freeze=False):
                         observed=value * scale,
                         tool=tool,
                         upper=(ref["median_ms"] + threshold * deviation) * scale,
-                        feedback=config.get("feedback", {}).get(ident),
+                        feedback=feedback.get(ident),
                     )
                 )
     weekdays = defaultdict(list)
+    drift = []
     for day, count in sorted(days.items()):
+        history = weekdays[day.weekday()]
+        expected = median(history) if history else None
+        drift.append(
+            dict(
+                day=day.isoformat(),
+                calls=count,
+                weekday_median=expected,
+                change=count - expected if history else None,
+            )
+        )
         weekdays[day.weekday()].append(count)
     end = times[-1][0].replace(minute=0, second=0, microsecond=0)
     recent = [activity.get(end - timedelta(hours=i)) for i in reversed(range(48))]
@@ -194,6 +217,10 @@ def report(data, config=None, prior=None, window=None, unit="ms", freeze=False):
         json.dumps(dict(labels=labels, baseline=baseline, history=history)).encode()
     )
     result = dict(
+        drift=drift,
+        feedback_ledger=ledger,
+        allowance=remaining + missed,
+        retained_bytes=retained_size((baseline, labels, history, recent, days)),
         summary=summary,
         profiles=profiles,
         baseline=baseline,
@@ -244,8 +271,113 @@ def report(data, config=None, prior=None, window=None, unit="ms", freeze=False):
             "last_48_hours": "calls per hour; null or space means no observation",
             "days": "calls per local calendar day",
             "remaining": "permitted misses minus observed",
+            "retained_bytes": "Estimated Python bytes for retained baseline, labels, objectives and activity tiers",
             "aggregate_json_bytes": "encoded size of agent counters, baseline and objective history",
         },
     )
     result["elapsed_ns"] = time.perf_counter_ns() - start
     return result
+
+
+def retained_size(roots):
+    """Count shared objects once. Excludes allocator overhead and temporary samples."""
+    import sys
+
+    total = 0
+    seen = set()
+    pending = list(roots)
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        total += sys.getsizeof(item)
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+    return total
+
+
+def render(result):
+    from html import escape
+
+    def table(headings, rows):
+        head = "".join("<th>" + escape(h) + "</th>" for h in headings)
+        body = "".join(
+            "<tr>"
+            + "".join(
+                "<td>" + escape(str(v) if v is not None else "No reference") + "</td>"
+                for v in row
+            )
+            + "</tr>"
+            for row in rows
+        )
+        return f'<div class="wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+    values = result["last_48_hours"]
+    peak = max((x or 0 for x in values), default=0) or 1
+    bars = []
+    for i, x in enumerate(values):
+        label = f"{47 - i} hours ago, " + (
+            "missing sample" if x is None else f"{x} calls"
+        )
+        mark = (
+            '<span class="gap"></span>'
+            if x is None
+            else f'<span style="height:{max(1, 100 * x / peak):.2f}%"></span>'
+        )
+        bars.append(f'<li aria-label="{label}" title="{label}">{mark}</li>')
+    unit = escape(result["unit"])
+    bands = "".join(
+        f"<div>{escape(k)}<strong>{v:.4g} {unit}</strong></div>"
+        for k, v in result["bands"].items()
+    )
+    allowance = result["allowance"]
+    left = result["remaining"]
+    meter = f'<meter aria-label="Remaining allowance" min="0" max="{max(1, allowance)}" value="{max(0, left)}"></meter>'
+    history = table(
+        ["Date", "Calls", "Prior weekday median", "Change"],
+        (
+            (r["day"], r["calls"], r["weekday_median"], r["change"])
+            for r in result["drift"]
+        ),
+    )
+    peers = table(
+        ["Role", "Server and tool", "Median (ms)", "MAD (ms)", "Confidence"],
+        (
+            (role, key, p["median_ms"], p["mad_ms"], p["confidence"])
+            for role, keys in result["roles"].items()
+            for key in keys
+            for p in [result["profiles"][key]]
+        ),
+    )
+    alerts = table(
+        ["Event", "Observed (" + unit + ")", "Upper bound (" + unit + ")", "Review"],
+        (
+            (
+                r["event"],
+                r["observed"],
+                round(r["upper"], 5),
+                r["feedback"] or "Unreviewed",
+            )
+            for r in result["alerts"]
+        ),
+    )
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel activity</title><style>
+body{{max-width:56rem;margin:auto;padding:1rem;color:#16394a;font:16px/1.5 system-ui;background:#f6f9fb}}
+h2{{margin-top:2rem;font-size:1.2rem}}.wrap{{overflow:auto}}table{{width:100%;border-collapse:collapse;background:white}}
+td,th{{text-align:left;padding:.65rem;border-bottom:1px solid #cadae0}}th{{background:#e3edf3}}
+ol,.bands{{display:flex;gap:2px;padding:0;list-style:none}}ol{{height:8rem;align-items:end}}li{{flex:1;height:100%;display:flex;align-items:end}}
+span{{display:block;width:100%;background:#007669}}.gap{{height:100%;background:repeating-linear-gradient(45deg,#ccd8e1 0 3px,#edf2f5 3px 6px)}}
+.bands div{{padding:.7rem;flex:1;background:#16394a;color:white}}strong{{display:block;font-size:1.15rem}}meter{{width:100%}}
+</style><h1>Sentinel activity</h1><h2>Calls in the last 48 hours</h2><ol>{"".join(bars)}</ol>
+<p>Oldest to newest. Stripes indicate missing observations.</p>
+<h2>Latency</h2><div class="bands">{bands}</div>
+<h2>Error allowance</h2>{meter}<p>{left} of {allowance} permitted misses remaining</p>
+<h2>Daily activity</h2>{history}<h2>Peer comparison</h2>{peers}
+<h2>Unusual durations</h2>{alerts}
+<h2>Collection cost</h2><p>Estimated retained profiles and activity use {result["retained_bytes"]:,} bytes.
+Collection took {result["elapsed_ns"] / 1000000:.2f} ms.</p></html>"""

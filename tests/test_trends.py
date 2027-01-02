@@ -82,3 +82,43 @@ def test_windows(tmp_path):
     )
     with pytest.raises(ValueError):
         report(fixture(), window=-1)
+
+
+def test_report_history_and_portable_baseline(tmp_path):
+    source, settings, page, baseline, output = [
+        tmp_path / name for name in ("data", "config", "report.html", "baseline", "out")
+    ]
+    data = fixture()
+    data["rows"].pop(-3)
+    source.write_text(json.dumps(data))
+    settings.write_text(json.dumps(dict(feedback={"evt-90": "<script>"})))
+    assert (
+        main(
+            [
+                "trends",
+                str(source),
+                "--config",
+                str(settings),
+                "--html",
+                str(page),
+                "--baseline-out",
+                str(baseline),
+                "--out",
+                str(output),
+            ]
+        )
+        == 0
+    )
+    html = page.read_text(encoding="utf8")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert html.count('class="gap"') == 1 and "Estimated retained" in html
+    first = json.loads(output.read_text())
+    assert first["retained_bytes"] > 0
+    assert set(json.loads(baseline.read_text())) == {"baseline", "objective_history"}
+    assert main(["trends", str(source), "--previous", str(baseline), "--freeze"]) == 0
+    second = report(data, prior=first)
+    assert second["alerts"][0]["feedback"] == "<script>"
+    third = report(data, {"feedback": {"evt-90": "resolved"}}, second)
+    assert [r["revision"] for r in third["feedback_ledger"]] == [1, 2]
+    data["rows"][-1]["ts"] = "2026-01-12T00:00:00Z"
+    assert any(row["change"] == -23 for row in report(data)["drift"])
