@@ -232,7 +232,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
 
 def _cmd_http_proxy(args: argparse.Namespace) -> int:
-    from sentinel_core.http_gateway import upstream_context
+    from sentinel_core.http_gateway import listener_host, upstream_context
     try:
         secret = args.signing_secret
         if args.signing_secret_file is not None:
@@ -249,6 +249,11 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
     except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
         print(f"Invalid upstream TLS, URL, signing secret, DLP or policy configuration ({type(exc).__name__})", file=sys.stderr)
         return 2
+    try:
+        host = listener_host(args.host, secret)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     run_http_gateway(
         tls_context=context,
         require_idempotency=args.require_idempotency,
@@ -256,7 +261,7 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
         policy=policy,
         server_id=args.server_id,
         upstream_url=args.upstream,
-        host=args.host,
+        host=host,
         port=args.port,
         signing_secret=secret,
         audience=args.audience,

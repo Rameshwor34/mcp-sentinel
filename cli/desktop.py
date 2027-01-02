@@ -369,6 +369,8 @@ class Viewer:
         checks_menu = tk.Menu(menu, tearoff=False)
         checks_menu.add_command(label="Save checkpoint...", command=lambda: self.checkpoint_dialog(True))
         checks_menu.add_command(label="Compare checkpoint...", command=lambda: self.checkpoint_dialog(False))
+        checks_menu.add_command(label="Find event by ID...", accelerator="Ctrl+G", command=self.find_event)
+        root.bind("<Control-g>", lambda event: self.find_event())
         menu.add_cascade(label="Ledger", menu=checks_menu)
         root.configure(menu=menu)
         for label, callback in [
@@ -799,15 +801,28 @@ class Viewer:
         Thread(target=worker, daemon=True).start()
         self.root.after(50, poll)
 
-    def show_trace(self):
+    def find_event(self):
+        from tkinter.simpledialog import askstring
+
+        value = askstring("Find event", "Exact event ID in the loaded data", parent=self.root)
+        if not value or not value.strip():
+            return
+        matches = [row for row in self.rows if str(row["event_id"]) == value.strip()]
+        if len(matches) != 1:
+            self.info.set("Duplicate event ID." if matches else "Event ID absent from loaded data.")
+            return
+        return self.show_trace(matches[0])
+
+    def show_trace(self, row=None):
         import tkinter as tk
         from tkinter import ttk
 
-        selected = self.tree.selection()
-        if not selected:
-            self.info.set("Select an event with a trace ID.")
-            return
-        row = self.filtered[int(selected[0])]
+        if row is None:
+            selected = self.tree.selection()
+            if not selected:
+                self.info.set("Select an event with a trace ID.")
+                return
+            row = self.filtered[int(selected[0])]
         events = trace_rows(self.rows, row["trace_id"])
         if not events:
             self.info.set("This event has no trace ID.")

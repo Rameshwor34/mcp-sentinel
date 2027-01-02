@@ -568,3 +568,11 @@ The sentinel-merkle-v1 JSON file stores only the format, event count and SHA-256
 A 502 response with rule_id upstream_response_unavailable means the gateway could not return a usable reply. Look up the returned event_id in the desktop viewer. A gateway/delivery denial can follow an allowed tool call. The upstream operation may have completed. Confirm its state before retrying a write.
 
 Check the server connection, configured frame limit and response headers. Send one decimal Content-Length on requests. The HTTP gateway accepts uncompressed replies with a single valid length, chunked transfer, or connection-close framing. It rejects conflicting framing, truncated declared bodies and repeated Content-Encoding headers. Custom Python senders also undergo JSON serialization and frame checks.
+
+## HTTP proxy listener boundaries
+
+The default listener is 127.0.0.1 on port 8430. Use `--host ::1` for IPv6 loopback and connect to `http://[::1]:8430/`. The localhost option always binds 127.0.0.1. The loopback listener requires a matching Host header or localhost with the listener port. Browser requests must use the same HTTP origin. Native MCP clients may omit Origin.
+
+Network-facing HTTP proxy listeners require a signing secret of at least 32 bytes after trimming whitespace. Prefer `--signing-secret-file`. Network listeners reject browser Origin headers. POST requires a valid bearer token. Health and discovery remain public. The proxy listener itself speaks plain HTTP, so keep it behind a trusted TLS terminator and restrict access. Binding :: can accept both IPv6 and IPv4 on systems with dual-stack sockets. Apply network rules to both families. These changes apply to http-proxy only.
+
+To investigate a returned event_id, open the ledger in the desktop viewer and press Ctrl+G. Paste the exact ID. The viewer searches the loaded rows across all current filters, opens the matching trace, and preserves the previous view. Duplicate IDs and unloaded events cannot be selected this way.

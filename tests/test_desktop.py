@@ -64,6 +64,13 @@ def test_window(tmp_path, monkeypatch):
         assert viewer.verify_button.instate(["!disabled"])
         viewer.metrics["DENY"][1].invoke()
         assert [r["decision"] for r in viewer.filtered] == ["DENY"]
+        from tkinter import simpledialog
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **kw: "0")
+        found = viewer.find_event()
+        assert found and viewer.decision.get() == "DENY"
+        found.destroy()
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **kw: "absent")
+        assert viewer.find_event() is None and "absent" in viewer.info.get()
         viewer.tree.selection_set("0")
         window = viewer.show_trace()
         body = next(w for w in window.winfo_children() if isinstance(w, tk.Text))

@@ -12,7 +12,9 @@ Enforces:
 from __future__ import annotations
 
 from copy import copy
+import ipaddress
 import json
+import socket
 import ssl
 import threading
 import uuid
@@ -31,6 +33,49 @@ from .enterprise_protocol import build_custom_ca_context, decode_frame
 from .dlp import DEFAULT
 from .gateway import SentinelGatewayProcessor
 from .ratelimit import KillSwitch, TokenBucketLimiter
+
+
+def listener_host(host, secret):
+    """Resolve localhost without DNS and require authentication off loopback."""
+    if host.lower() == "localhost":
+        host = "127.0.0.1"
+    try:
+        local = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        local = False
+    if not local and (not secret or len(secret.strip().encode("utf8")) < 32):
+        raise ValueError("Network listeners require a signing secret of at least 32 bytes")
+    return host
+
+
+class IPv6Gateway(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, int(self.server_address[0] != '::' or not socket.has_dualstack_ipv6()))
+        super().server_bind()
+
+
+def gateway_server(host, port, handler):
+    server = IPv6Gateway if ":" in host else ThreadingHTTPServer
+    return server((host, port), handler)
+
+
+def trusted_request(server, headers, authenticated):
+    hosts = headers.get_all("Host", [])
+    origins = headers.get_all("Origin", [])
+    if len(hosts) != 1 or not hosts[0] or len(origins) > 1:
+        return False
+    address, port = server.server_address[:2]
+    if not ipaddress.ip_address(address).is_loopback:
+        return authenticated and not origins
+    literal = f"[{address}]" if ":" in address else address
+    names = {literal, "localhost"}
+    allowed = {f"{name}:{port}" for name in names}
+    if port == 80:
+        allowed.update(names)
+    authority = hosts[0].lower()
+    return authority in allowed and (not origins or origins[0].lower() == "http://" + authority)
 
 
 class FixedUpstream(urllib.request.HTTPRedirectHandler):
@@ -171,6 +216,9 @@ def make_http_gateway_handler(
                     pass
 
         def do_GET(self) -> None:  # noqa: N802
+            if not trusted_request(self.server, self.headers, verifier is not None):
+                self._send_json({"error": "untrusted_host_or_origin"}, status=403)
+                return
             if self.path == "/.well-known/oauth-protected-resource":
                 aud = verifier.expected_audience if verifier else f"mcp://{server_id}"
                 iss = verifier.expected_issuer if verifier else "https://sentinel.local"
@@ -182,6 +230,9 @@ def make_http_gateway_handler(
             self._send_json({"error": "not_found"}, status=404)
 
         def do_POST(self) -> None:  # noqa: N802
+            if not trusted_request(self.server, self.headers, verifier is not None):
+                self._send_json({"error": "untrusted_host_or_origin"}, status=403)
+                return
             agent_id = processor.agent_id
             # 1. Kill switch check (fail closed)
             if ks.is_halted(server_id):
@@ -332,6 +383,7 @@ def run_http_gateway(
     require_idempotency=False,
     circuit_breaker=False,
 ) -> None:
+    host = listener_host(host, signing_secret)
     processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only, policy=policy, redactor=redactor)
     verifier = (
         OAuth2ResourceVerifier(signing_secret, audience or f"mcp://{server_id}")
@@ -341,8 +393,9 @@ def run_http_gateway(
     delivery = Delivery(processor.audit.db_path, require_idempotency, circuit_breaker)
     handler = make_http_gateway_handler(server_id, upstream_url, processor, verifier=verifier,
         tls_context=tls_context, delivery=delivery if require_idempotency or circuit_breaker else None)
-    httpd = ThreadingHTTPServer((host, port), handler)
-    print(f"MCP Sentinel HTTP Gateway for '{server_id}' listening at http://{host}:{port}")
+    httpd = gateway_server(host, port, handler)
+    authority = f"[{host}]" if ":" in host else host
+    print(f"MCP Sentinel HTTP Gateway for '{server_id}' listening at http://{authority}:{httpd.server_port}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

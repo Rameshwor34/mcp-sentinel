@@ -478,6 +478,8 @@ def site_check(browser, url):
     for mode, expected in [
         ("monitor", "sentinel audit-monitor audit.db --save-checkpoint baseline.json\nsentinel audit-monitor audit.db --checkpoint baseline.json --daily"),
         ("desktop", "sentinel-desktop --demo"),
+        ("ipv4", "sentinel http-proxy --server-id local --upstream http://127.0.0.1:9000/mcp"),
+        ("ipv6", "sentinel http-proxy --server-id local --host ::1 --upstream http://127.0.0.1:9000/mcp"),
         ("cli", "sentinel learn"),
         ("web", "sentinel ui"),
     ]:

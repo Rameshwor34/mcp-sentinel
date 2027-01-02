@@ -479,3 +479,63 @@ def test_delivery_limits(tmp_path, monkeypatch):
         assert rows[0]["event_id"] == body["error"]["data"]["event_id"]
         assert rows[0]["rule_id"] == "upstream_response_unavailable"
         assert "private" not in json.dumps([rows, body])
+
+
+def test_gateway_origins(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    cmd = ["http-proxy", "--server-id", "desk", "--upstream", "http://localhost", "--host"]
+    seen = []
+    monkeypatch.setattr("cli.main.run_http_gateway", lambda **kw: seen.append(kw["host"]))
+    for host in ["0.0.0.0", "::", "desk.example", "192.0.2.1"]:
+        assert main(cmd + [host]) == 2
+        assert main(cmd + [host, "--signing-secret", "short"]) == 2
+    assert not seen
+    assert main(cmd + ["localhost"]) == 0
+    assert main(cmd + ["::", "--signing-secret", "x" * 32]) == 0
+    assert seen == ["127.0.0.1", "::"]
+    assert "short" not in capsys.readouterr().err
+    calls = []
+
+    def send(msg):
+        calls.append(msg)
+        return dict(jsonrpc="2.0", id=msg["id"], result={})
+
+    handler = make_http_gateway_handler(
+        "desk", "unused", SentinelGatewayProcessor("desk"), upstream_sender=send
+    )
+    with serve(handler) as address:
+        origin = f"http://127.0.0.1:{address[1]}"
+        for headers in [{"Origin": "null"}, {"Origin": "https://other.example"},
+                        {"Origin": origin + "/"}, {"Host": "other.example"}]:
+            assert post(address, "read", headers)[0] == 403
+        assert not calls
+        assert post(address, "read", {"Origin": origin})[0] == 200
+        assert post(address, "read", {})[0] == 200
+        assert len(calls) == 2
+
+
+def test_gateway_ipv6(tmp_path, monkeypatch):
+    import socket
+    from sentinel_core.http_gateway import gateway_server
+
+    if not socket.has_ipv6:
+        pytest.skip("IPv6 unavailable")
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    handler = make_http_gateway_handler(
+        "desk", "unused", SentinelGatewayProcessor("desk"),
+        upstream_sender=lambda msg: dict(jsonrpc="2.0", id=msg["id"], result={}),
+    )
+    try:
+        server = gateway_server("::1", 0, handler)
+    except OSError:
+        pytest.skip("IPv6 loopback unavailable")
+    with server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            address = server.server_address[:2]
+            assert post(address, "read", {"Origin": f"http://[::1]:{address[1]}"})[0] == 200
+            assert post(address, "read", {"Host": "other.example"})[0] == 403
+        finally:
+            server.shutdown()
+            thread.join()

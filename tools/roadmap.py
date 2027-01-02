@@ -715,6 +715,7 @@ def enterprise():
         (9, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
         (65, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
         (97, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
+        (124, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_gateway_ipv6"),
         (89, ["sentinel_core/http_gateway.py"], "test_frame_boundaries"),
         (87, ["sentinel_core/http_gateway.py"], "test_frame_boundaries"),
         (
@@ -792,6 +793,7 @@ def enterprise():
             "dashboard_check": "tests/browser_checks.py",
             "test_operator_auth": "tests/test_ui_auth.py",
             "test_upstream_tls": "tests/test_http_isolation.py",
+            "test_gateway_ipv6": "tests/test_http_isolation.py",
             "test_frame_boundaries": "tests/test_http_isolation.py",
             "test_subjects": "tests/test_http_isolation.py",
         }.get(

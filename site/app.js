@@ -56,6 +56,8 @@ if(typeof document!=="undefined"){
   const installBase=el("install").textContent.split("\n").slice(0,-1);
   const launches={
     monitor:["sentinel audit-monitor audit.db --save-checkpoint baseline.json\nsentinel audit-monitor audit.db --checkpoint baseline.json --daily","Replace audit.db with your ledger path. Run the first monitor command once on a trusted ledger. Protect baseline.json separately. After restarting, repeat only the last command to check the saved history every day."],
+    ipv4:["sentinel http-proxy --server-id local --upstream http://127.0.0.1:9000/mcp","Start your HTTP MCP server on port 9000 or replace the upstream URL. Point your MCP client at http://127.0.0.1:8430/ and keep the terminal open."],
+    ipv6:["sentinel http-proxy --server-id local --host ::1 --upstream http://127.0.0.1:9000/mcp","Requires IPv6 loopback. Point your MCP client at http://[::1]:8430/ and replace the upstream URL with your existing HTTP MCP server address."],
     web:["sentinel ui",el("launch-help").textContent],
     desktop:["sentinel-desktop --demo","Requires Python with Tk and a graphical desktop. Select an event and press Enter to review its trace or save a printable report. Use Open file for your own ledger."],
     cli:["sentinel learn","Follow the exercises in your terminal using fictional data. Run sentinel --help to explore other commands."]
