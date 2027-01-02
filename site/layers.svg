@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 500" fill="none">
+<defs>
+ <linearGradient id="base" x2="1" y2="1"><stop stop-color="#1e5364"/><stop offset=".52" stop-color="#0d2836"/><stop offset="1" stop-color="#297777"/></linearGradient>
+ <linearGradient id="active" x2="1" y2="1"><stop stop-color="#54faca"/><stop offset=".46" stop-color="#10776e"/><stop offset=".8" stop-color="#0db597"/><stop offset="1" stop-color="#afffe7"/></linearGradient>
+ <linearGradient id="edge"><stop stop-color="#335c75"/><stop offset=".48" stop-color="#0b263c"/><stop offset=".5" stop-color="#498595"/><stop offset=".52" stop-color="#184453"/><stop offset="1" stop-color="#082938"/></linearGradient>
+ <pattern id="grid" width="40" height="20" patternUnits="userSpaceOnUse"><path d="M0 0 40 20M0 20 40 0" stroke="#a1edef" opacity=".18" stroke-width=".7"/></pattern>
+ <filter id="blur" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="9"/></filter>
+ <path id="tile" d="M-162 -6 -12 -81Q0 -87 12 -81L162 -6Q174 0 162 6L12 81Q0 87 -12 81L-162 6Q-174 0 -162 -6Z"/>
+ <g id="layer">
+  <path d="M-168 0v19q0 4 6 7l150 75q12 6 24 0l150-75q6-3 6-7V0" fill="url(#edge)" stroke="#5790a0"/>
+  <use href="#tile" fill="url(#base)" stroke="#83c0cc" stroke-width="1.4"/>
+  <use href="#tile" fill="url(#grid)"/>
+  <use href="#tile" transform="scale(.86)" stroke="#b2e4ef" opacity=".35"/>
+  <path d="m109 40 18-9m6-3 6-3m6-3 6-3" stroke="#94ffdf" stroke-width="3" stroke-linecap="round"/>
+ </g>
+ <g id="port"><circle r="9" stroke="#9dece6" opacity=".4"/><circle r="4" fill="#b4ffe0"/></g>
+ <style>text{fill:#c5dee3;font:bold 13px monospace;letter-spacing:1.4px}.pulse{stroke-dasharray:5 32;stroke:#adffdd;stroke-width:2.5}@media(prefers-reduced-motion:no-preference){.pulse{animation:flow 2s linear infinite}@keyframes flow{to{stroke-dashoffset:-74}}}</style>
+</defs>
+<g transform="translate(310 246)">
+<g stroke="#52929a" opacity=".45">
+ <use href="#tile" transform="translate(0 100) scale(1.6)" stroke-dasharray="4 6"/>
+ <use href="#tile" transform="translate(0 -100) scale(1.6)" stroke-dasharray="4 6"/>
+ <path d="M-168 -120V120M168 -120V120M-228 -100V100M228 -100V100M-110 -175V65M110 -175V65" stroke-dasharray="3 7"/>
+</g>
+<g transform="translate(0 116)"><use href="#layer"/><use href="#tile" transform="scale(.63)" fill="#0f404e" stroke="#48bfaa"/><use href="#tile" transform="scale(.39)" stroke="#b1ffe5"/></g>
+<g stroke="#53e7bd"><path d="M-130 0v116M130 0v116M0 0v116M-70 35v116M70 35v116" opacity=".4"/><path class="pulse" d="M-130 0v116M130 0v116M0 0v116M-70 35v116M70 35v116"/></g>
+<use href="#tile" fill="#00ffaf" filter="url(#blur)" transform="scale(1.1)" opacity=".45"/>
+<use href="#layer"/><use href="#tile" fill="url(#active)" stroke="#b1ffe8" stroke-width="2"/>
+<use href="#tile" transform="scale(.86)" stroke="#9dffda"/><use href="#tile" fill="url(#grid)"/>
+<path d="m-162 17 150 75q12 6 24 0l150-75" stroke="#76ffcb" stroke-width="3"/>
+<g stroke="#77dcb5"><path d="M-130 -116V0M130 -116V0M0 -116V0M-70 -81V35M70 -81V35" opacity=".4"/><path class="pulse" d="M-130 -116V0M130 -116V0M0 -116V0M-70 -81V35M70 -81V35"/></g>
+<use href="#layer" y="-116"/>
+<g transform="translate(0 -119) scale(1.35 .85)" stroke="#acffe2" stroke-width="5" stroke-linejoin="round"><path d="M0-46 41-30v28Q40 24 0 49-40 24-41-2v-28Z" fill="#0e4147"/><path d="m-19 1 13 13 26-30" stroke-linecap="round"/></g>
+<g stroke="#93b9c4"><path d="M-119-138h-68l-21-21h-69M114 15h64l25-25h78M-87 162h-81l-22 22h-91"/></g>
+<use href="#port" x="-119" y="-138"/><use href="#port" x="114" y="15"/><use href="#port" x="-87" y="162"/>
+<text x="-277" y="-171">AI HOST</text><text x="201" y="-22" style="fill:#69f6c2">SENTINEL</text><text x="-281" y="207">MCP SERVER</text>
+</g></svg>

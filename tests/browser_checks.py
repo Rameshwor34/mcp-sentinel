@@ -142,6 +142,45 @@ def dashboard_check(browser, root):
             thread.join(2)
 
 
+def site_check(browser, url):
+    page = browser.new_page(reduced_motion="reduce")
+    page.set_default_timeout(6000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on(
+        "request",
+        lambda req: (
+            errors.append(req.url) if req.resource_type in ("xhr", "fetch") else None
+        ),
+    )
+    page.goto(url)
+    for width in [320, 390, 768, 920, 1280]:
+        page.set_viewport_size({"width": width, "height": 840})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+            width
+        )
+    assert page.evaluate("Array.from(document.images).every(i=>i.naturalWidth>0)")
+    page.locator(".primary").click()
+    assert page.locator("#decision").inner_text() == "Review required"
+    page.locator("#taint").uncheck()
+    assert page.locator("#decision").inner_text() == "Allowed"
+    page.locator("#amount").press("End")
+    assert page.locator("#rule").inner_text() == "exceeds_notional_cap"
+    page.locator("#drift").check()
+    assert page.locator("#rule").inner_text() == "manifest_drift_detected"
+    page.locator("#reset").click()
+    page.locator("#scanner summary").click()
+    page.locator("#scan").click()
+    assert "No matching" in page.locator("#scan-output").inner_text()
+    page.locator("#sample").click()
+    assert "UNICODE" in page.locator("#scan-output").inner_text()
+    for i, cmd in enumerate(["pins", "proxy", "lineage", "graph", "audit"]):
+        page.locator(f'[data-stage="{i}"]').click()
+        assert page.locator("#command").inner_text().startswith("sentinel " + cmd)
+    assert not errors, errors
+    page.close()
+
+
 def trends_check(browser, root):
     from sentinel_core import trends
 
@@ -191,6 +230,10 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(
             channel=os.environ.get("BROWSER_CHANNEL", "msedge"), headless=True
+        )
+        site_check(
+            browser,
+            os.environ.get("SENTINEL_SITE_URL", (ROOT / "site/index.html").as_uri()),
         )
         editor_check(browser, Path(tmp))
         trends_check(browser, Path(tmp))

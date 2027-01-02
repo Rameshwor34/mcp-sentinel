@@ -1,8 +1,6 @@
 # MCP Sentinel
 
-Start with the [local workshop](docs/LEARNING.md) or the [offline command guide](docs/OFFLINE.md). Run `python -m cli.main learn` for five fictional exercises and `python -m cli.main rehearse` for local release checks.
-
-**The Zero-Trust Security, Intelligence and Governance Platform for the Agentic AI Economy**
+[**Open the website**](https://rameshwor34.github.io/mcp-sentinel/) · [Try the policy playground](https://rameshwor34.github.io/mcp-sentinel/#demo) · [Install locally](https://rameshwor34.github.io/mcp-sentinel/#start)
 
 [![CI](https://github.com/Rameshwor34/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Rameshwor34/mcp-sentinel/actions)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-cyan.svg)](LICENSE)
@@ -10,7 +8,7 @@ Start with the [local workshop](docs/LEARNING.md) or the [offline command guide]
 
 MCP Sentinel sits between AI hosts (**Claude Desktop, Claude Code, Cursor, VS Code, custom agentic pipelines**) and external **Model Context Protocol (MCP)** servers to provide deterministic runtime protection, cryptographic manifest pinning, taint-flow tracking, graph-based RBCO risk optimization, and tamper-evident governance.
 
-> 🌐 **Live Website:** [https://rameshwor34.github.io/mcp-sentinel/](https://rameshwor34.github.io/mcp-sentinel/)
+Start with the [local workshop](docs/LEARNING.md) or the [offline command guide](docs/OFFLINE.md). Run `python -m cli.main learn` for five fictional exercises and `python -m cli.main rehearse` for local release checks.
 
 ---
 
