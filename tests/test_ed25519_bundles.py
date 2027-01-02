@@ -149,3 +149,19 @@ def test_reject_bundled_private_key(bundle, tmp_path):
     args[-1] = str(tmp_path / "rejected.json")
     assert main(args) == 2
     assert not (tmp_path / "rejected.json").exists()
+
+
+def test_signed_policy_check(bundle):
+    policy, manifest, public, _, _ = bundle
+    command = [
+        "policy-check",
+        "--policy-file",
+        str(policy),
+        "--policy-manifest",
+        str(manifest),
+        "--policy-public-key",
+        str(public),
+    ]
+    assert main(command) == 0
+    policy.write_text('{"default_allow_tools":true}')
+    assert main(command) == 2

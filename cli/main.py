@@ -399,11 +399,36 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_policy_check(args: argparse.Namespace) -> int:
+    from sentinel_core.policy_checks import check_policy
+    from sentinel_core.policy_fixtures import MAX_BYTES, parse_cases
+
+    try:
+        engine = _proxy_policy(args)
+        cases = None
+        if args.cases:
+            if not args.cases.is_file():
+                raise ValueError("Expected a fixture file")
+            with args.cases.open("rb") as stream:
+                cases = parse_cases(stream.read(MAX_BYTES + 1))
+        report = check_policy(engine, cases)
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+        print("Invalid policy, signature or case file. Check JSON and the fixture format.", file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2))
+    return 0 if report["ok"] else 1
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     try:
-        run_server(host=args.host, port=args.port, token_file=args.token_file.expanduser() if args.token_file else None)
-    except (OSError, ValueError) as exc:
-        print(f"Cannot start Command Center ({type(exc).__name__}). Check host, port and local token file.", file=sys.stderr)
+        engine = _proxy_policy(args)
+        run_server(
+            host=args.host, port=args.port, policy_engine=engine,
+            token_file=args.token_file.expanduser() if args.token_file else None,
+        )
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+        print(f"Cannot start Command Center ({type(exc).__name__}). Check host, port, policy and token file. "
+              "Policy checks require --token-file on loopback.", file=sys.stderr)
         return 2
     return 0
 
@@ -662,6 +687,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
+    sp_check = sub.add_parser(
+        "policy-check", help="Lint a gateway policy and optionally test fictional calls offline"
+    )
+    sp_check.add_argument("--cases", type=Path, help="JSON array of expected decisions (1 MiB maximum)")
+    sp_check.set_defaults(func=_cmd_policy_check)
+    for parser in (sp_check, sp_ui):
+        parser.add_argument("--policy-file", type=Path, required=parser is sp_check,
+                            help="Static gateway policy snapshot (ui requires --token-file)")
+        parser.add_argument("--policy-manifest", type=Path, help="Ed25519 manifest covering the policy file")
+        parser.add_argument("--policy-public-key", type=Path, help="Trusted Ed25519 public key PEM")
+        parser.set_defaults(reload_policy=False)
 
     from cli import repo_check
     repo_check.register(sub)

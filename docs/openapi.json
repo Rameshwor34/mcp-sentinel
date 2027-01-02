@@ -676,6 +676,400 @@
         },
         "operationId": "getApiHealth"
       }
+    },
+    "/api/policy/check": {
+      "post": {
+        "operationId": "checkPolicy",
+        "summary": "Test tool calls against the configured policy",
+        "description": "Use the local operator token. Submit 1 to 500 fictional cases in a JSON array of at most 1 MiB. Names must be printable without surrounding whitespace. The server evaluates the configured policy without calling a tool. Check ok for assertion failures and lint findings. The example assumes the default policy.",
+        "security": [
+          {
+            "operatorToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "server_id",
+                    "tool_name",
+                    "expect"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Unique case name within this request."
+                    },
+                    "server_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^(?!.*::).+$"
+                    },
+                    "tool_name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^(?!.*::).+$"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "default": {}
+                    },
+                    "session_tainted": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "pinned_match": {
+                      "type": "boolean",
+                      "default": true
+                    },
+                    "observed_hash": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{64})?$",
+                      "default": ""
+                    },
+                    "expect": {
+                      "type": "string",
+                      "enum": [
+                        "ALLOW",
+                        "DENY",
+                        "REQUIRE_HITL"
+                      ]
+                    },
+                    "rule_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Optional expected rule identifier."
+                    }
+                  }
+                }
+              },
+              "example": [
+                {
+                  "id": "read-notes",
+                  "server_id": "docs",
+                  "tool_name": "read_document",
+                  "arguments": {
+                    "path": "notes.md"
+                  },
+                  "expect": "ALLOW"
+                },
+                {
+                  "id": "changed-manifest",
+                  "server_id": "docs",
+                  "tool_name": "read_document",
+                  "pinned_match": false,
+                  "expect": "DENY",
+                  "rule_id": "manifest_drift_detected"
+                }
+              ]
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Policy test results, including failed assertions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "lint",
+                    "coverage",
+                    "results"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "lint": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "tool",
+                          "message"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "tool": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "coverage": {
+                      "type": "object",
+                      "required": [
+                        "configured",
+                        "covered",
+                        "missing",
+                        "percent"
+                      ],
+                      "properties": {
+                        "configured": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "covered": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "missing": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "percent": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "description": "Share of configured tool selectors exercised by cases. Percent is null when the policy has no configured selectors."
+                    },
+                    "results": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 500,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok",
+                          "expected",
+                          "actual",
+                          "expected_rule_id",
+                          "rule_id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "expected": {
+                            "type": "string",
+                            "enum": [
+                              "ALLOW",
+                              "DENY",
+                              "REQUIRE_HITL"
+                            ]
+                          },
+                          "actual": {
+                            "type": "string",
+                            "enum": [
+                              "ALLOW",
+                              "DENY",
+                              "REQUIRE_HITL"
+                            ]
+                          },
+                          "expected_rule_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rule_id": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "lint": [],
+                  "coverage": {
+                    "configured": 0,
+                    "covered": 0,
+                    "missing": [],
+                    "percent": null
+                  },
+                  "results": [
+                    {
+                      "id": "read-notes",
+                      "ok": true,
+                      "expected": "ALLOW",
+                      "actual": "ALLOW",
+                      "expected_rule_id": null,
+                      "rule_id": "policy_allow"
+                    },
+                    {
+                      "id": "changed-manifest",
+                      "ok": true,
+                      "expected": "DENY",
+                      "actual": "DENY",
+                      "expected_rule_id": "manifest_drift_detected",
+                      "rule_id": "manifest_drift_detected"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or policy case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid policy fixtures"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Operator authentication required"
+          },
+          "403": {
+            "description": "Local clients only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Local clients only"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Policy checks disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Policy checks disabled"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Fixture file exceeds 1 MiB"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected uncompressed application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Expected JSON"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Operator authentication unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Authentication unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "operatorToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Use the local operator token from the configured token file."
+      }
     }
   }
 }

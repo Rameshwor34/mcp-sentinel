@@ -171,6 +171,41 @@ sentinel ui --token-file ~/.sentinel-ui-token
 
 Use `sentinel` as the browser username and the file contents as the password. SDK clients can send the same token as a bearer credential. Limit file access to your account. The protected mode requires loopback, checks every GET including health probes, and reads the file again on each request. Replace the token atomically to revoke earlier credentials. Close the browser session to clear cached HTTP credentials. This mode provides one shared identity without user roles or SSO.
 
+### Test a policy before roll-out
+
+Download the example policy and four cases from [the incident drill](https://rameshwor34.github.io/mcp-sentinel/#freeze).
+Run these commands from the download folder after installing the CLI and
+creating your private operator token above.
+
+```sh
+sentinel policy-check --policy-file sentinel-read-only-example.json --cases sentinel-cases.json
+sentinel ui --token-file ~/.sentinel-ui-token --policy-file sentinel-read-only-example.json
+```
+
+Open **RedTeam Eval** to compare expected and actual decisions, filter failed
+checks and see which configured tools have no cases. This tests the static
+policy loaded at startup. No upstream calls are made by the policy checker.
+[Read the fixture format and exit codes](docs/OFFLINE.md#test-the-gateway-policy-without-running-tools).
+
+### Check policies from an application
+
+The [Python](sdks/python/mcp_sentinel_sdk.py), [TypeScript](sdks/typescript/index.ts)
+and [Go](sdks/go/README.md) clients support authenticated policy checks on a
+local dashboard. Pass the token privately and load the same array of test cases
+as in the CLI. The TypeScript POST uses Node.js. The browser dashboard has
+its own same-origin form. These methods return a report even when expectations
+fail, so check the report status before promoting a policy.
+
+| Client | Call | Check |
+| --- | --- | --- |
+| Python | `client.check_policy(cases)` | `report["ok"]` |
+| Node.js | `await client.checkPolicy(cases)` | `report.ok` |
+| Go | `client.CheckPolicy(ctx, cases)` | `err == nil && report.OK` |
+
+The [API contract](docs/openapi.json) includes a sample request and response.
+The [interoperability test](tests/test_sdk_interop.py) compares all three clients
+with the policy engine using the same temporary loopback server.
+
 ## Check MCP files before committing
 
 Run `sentinel repo-check --staged` in a Git checkout to inspect the versions
@@ -227,7 +262,7 @@ These counts describe traceability. Run `python -m pytest` to check behavior.
 | **Enterprise Suite (Passes 1–10)** | `sentinel_core/enterprise_*.py` | ✅ Live | Zero-dep implementations covering Auth/SSO/SCIM/WebAuthn/DPoP/PAR, RBAC/ABAC/SoD/JIT, BYOK/HYOK/FIPS/HSM, Protocol completeness, Scale/DR, Policy/DLP/Residency, AI guardrails/Sandboxing, Supply chain/STIX/Canary, Audit/WORM/15 Compliance frameworks, SIEM/SOAR/HITL cards, Fleet/Multi-tenancy, Licensing/ROI/Support bundle. |
 | **Live Wire Connectors** | `sentinel_core/enterprise_connectors.py` | ✅ Live | Real HTTP/JSON clients for Vault KV v2/AppRole, OIDC/JWKS, SCIM 2.0, Splunk HEC, Datadog, PagerDuty, Slack, Teams, ServiceNow, Jira, ClickHouse, S3 Object Lock WORM, and signed webhooks with retry + DLQ. |
 | **Postgres & Redis Backends** | `sentinel_core/enterprise_backends.py` | ✅ Live | Optional `psycopg` PostgreSQL 16+ RLS backend + pure-stdlib Redis RESP2 client for shared rate limits & global kill switches. |
-| **OpenAPI 3.1 & SDKs** | `docs/openapi.json`, `sdks/` | ✅ Live | Control-plane OpenAPI 3.1 spec served at `/openapi.json`, zero-dep Python SDK + agent tool-call wrapper (`guard_tool_call`), and TypeScript SDK. |
+| **OpenAPI 3.1 & SDKs** | `docs/openapi.json`, `sdks/` | ✅ Live | Control-plane OpenAPI 3.1 spec served at `/openapi.json`, zero-dep Python SDK + agent tool-call wrapper (`guard_tool_call`), TypeScript and Go SDKs. |
 | **Enterprise IaC & Kits** | `deploy/`, `policies/packs/`, `docs/enterprise/` | ✅ Live | PostgreSQL/ClickHouse/Neo4j schemas, Terraform (KMS + S3 Object Lock), K8s CRDs, Helm HA/air-gap overrides, Docker Compose stack, HIPAA/PCI/GDPR/Zero-Trust Rego packs, Security/Release CI workflows, `SECURITY.md`, SOC 2/ISO evidence matrix, pentest RoE, DR runbook, SIG/CAIQ & Cloud Marketplace kit. |
 | **Command Center UI** | `sentinel_core/server.py` + `web/` | ✅ Live | Obsidian dark-mode (with Light Mode parity) control plane hardened with CSP/HSTS/X-Frame-Options headers, `/healthz`, `/readyz`, `/api/enterprise/status`, `/api/compliance/crosswalk`, `/api/ciso/kpi`, `/api/support-bundle`, and `/openapi.json`. |
 

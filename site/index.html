@@ -102,7 +102,9 @@
 <details><summary>Inspect the example policy</summary>
 <p>This fictional configuration allows writes when the freeze is off. The download always starts in read-only mode. Review your own tools and replace the example digest before use.</p>
 <pre id="freezeJson"></pre>
-<button id="freezeDownload">Download read-only policy</button></details>
+<div class="freezeFiles"><button id="freezeDownload">Download read-only policy</button><button id="caseDownload">Download 4 test cases</button></div>
+<p>Save both files in one folder. Run this command there to test the policy without contacting an MCP server.</p>
+<pre id="checkCommand">sentinel policy-check --policy-file sentinel-read-only-example.json --cases sentinel-cases.json</pre></details>
 </div>
 </section></div>
 <section class="wrap" id="start">

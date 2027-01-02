@@ -82,14 +82,14 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             # The tab may have navigated away while a report was being built.
             self.close_connection = True
 
-    def do_GET(self) -> None:  # noqa: N802
+    def _authorized(self) -> bool:
         token_file = getattr(self.server, "token_file", None)
         if token_file is not None:
             try:
                 token = read_ui_token(token_file)
             except (OSError, ValueError):
                 self._send_json({"error": "Authentication unavailable"}, status=503)
-                return
+                return False
             if not authorized(self.headers, token):
                 self.send_response(HTTPStatus.UNAUTHORIZED)
                 self.send_header("WWW-Authenticate", 'Basic realm="MCP Sentinel"')
@@ -97,7 +97,61 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self._apply_security_headers()
                 self.end_headers()
-                return
+                return False
+        return True
+
+    def do_POST(self) -> None:  # noqa: N802
+        """Run fictional policy fixtures on the operator-selected launch snapshot."""
+        from .policy_fixtures import MAX_BYTES, parse_cases
+        from .policy_checks import check_policy
+
+        self.close_connection = True
+        path = urlparse(self.path).path
+        if path != "/api/policy/check":
+            self._send_json({"error": "Not found"}, status=404)
+            return
+        engine = getattr(self.server, "policy_engine", None)
+        if engine is None or not getattr(self.server, "token_file", None):
+            self._send_json({"error": "Policy checks disabled"}, status=404)
+            return
+        if not self._authorized():
+            return
+        port = self.server.server_port
+        hosts = self.headers.get_all("Host", [])
+        origins = self.headers.get_all("Origin", [])
+        if (self.server.server_address[0] != "127.0.0.1"
+                or hosts not in ([f"localhost:{port}"], [f"127.0.0.1:{port}"])
+                or origins and origins != ["http://" + hosts[0]]):
+            self._send_json({"error": "Local clients only"}, status=403)
+            return
+        if (len(self.headers.get_all("Content-Type", [])) != 1
+                or self.headers.get_content_type() != "application/json"
+                or "Content-Encoding" in self.headers):
+            self._send_json({"error": "Expected JSON"}, status=415)
+            return
+        lengths = self.headers.get_all("Content-Length", [])
+        if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                or not re.fullmatch("[0-9]{1,10}", lengths[0])):
+            self._send_json({"error": "Invalid request length"}, status=400)
+            return
+        size = int(lengths[0])
+        if size > MAX_BYTES:
+            self._send_json({"error": "Fixture file exceeds 1 MiB"}, status=413)
+            return
+        try:
+            self.connection.settimeout(5)
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("Truncated request")
+            result = check_policy(engine, parse_cases(raw))
+        except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+            self._send_json({"error": "Invalid policy fixtures"}, status=400)
+            return
+        self._send_json(result)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if not self._authorized():
+            return
         path = urlparse(self.path).path
         if path == "/favicon.ico":
             self.send_response(HTTPStatus.NO_CONTENT)
@@ -267,7 +321,9 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
         return  # Keep console clean
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8420, *, token_file: Path | None = None) -> None:
+def run_server(host: str = "127.0.0.1", port: int = 8420, *, token_file: Path | None = None, policy_engine=None) -> None:
+    if policy_engine is not None and token_file is None:
+        raise ValueError("Local policy checks require a token file")
     if token_file is not None:
         if host not in {"127.0.0.1", "localhost"}:
             raise ValueError("Local authentication requires loopback")
@@ -275,6 +331,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8420, *, token_file: Path | 
         read_ui_token(token_file)
     httpd = ThreadingHTTPServer((host, port), SentinelAPIHandler)
     httpd.token_file = token_file
+    httpd.policy_engine = policy_engine
     print(f"MCP Sentinel Command Center running at http://{host}:{port}")
     try:
         httpd.serve_forever()

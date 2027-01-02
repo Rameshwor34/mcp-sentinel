@@ -134,5 +134,7 @@ body{font-size:16px}h1{font-size:12.5vw}.hero{padding-top:25px}.brand{font-size:
 #freezeCalls strong{color:#a52c18;font:700 14px var(--mono)}
 #freezeCalls [data-decision=ALLOW] strong{color:var(--green)}
 #freezeJson{background:var(--night);color:var(--mint);padding:18px;border-radius:10px;max-height:20rem;overflow:auto;overflow-wrap:anywhere}
-#freezeDownload{color:white;background:var(--green);padding:12px 16px;border-radius:8px}
+.freezeFiles{display:flex;gap:12px;flex-wrap:wrap}
+#checkCommand{background:#fff;border-left:4px solid var(--green);padding:16px;color:var(--ink);overflow-wrap:anywhere}
+.freezeFiles button{color:white;background:var(--green);padding:12px 16px;border-radius:8px}
 @media(max-width:700px){#freezeCalls li{grid-template-columns:1fr auto;padding:14px}#freezeCalls code{grid-column:1/-1}}

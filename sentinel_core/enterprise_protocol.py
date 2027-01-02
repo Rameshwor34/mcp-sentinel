@@ -225,17 +225,22 @@ def _finite_number(value):
     return number
 
 
+def decode_json(raw: bytes):
+    """Parse unique fields and finite, UTF-8 encodable data only."""
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields,
+                     parse_float=_finite_number, parse_constant=_finite_number)
+    json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    return obj
+
+
 def decode_frame(raw: bytes, max_bytes: int = 2_097_152) -> Dict[str, Any]:
     """Decode exactly one unambiguous MCP JSON-RPC envelope."""
     if len(raw) > max_bytes:
         raise ValueError("jsonrpc_frame_too_large")
-    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields,
-                     parse_float=_finite_number, parse_constant=_finite_number)
+    obj = decode_json(raw)
     valid, reason = validate_jsonrpc_frame(raw, obj, max_bytes)
     if not valid:
         raise ValueError(reason)
-    # SQLite and the transport both require well-formed Unicode strings.
-    json.dumps(obj, ensure_ascii=False).encode("utf-8")
     return obj
 
 

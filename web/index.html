@@ -173,6 +173,53 @@
 
     <!-- EVAL -->
     <section id="tab-eval" class="tab">
+      <section class="card" id="policyPanel" aria-labelledby="policyHeading">
+        <h2 id="policyHeading">Check a local policy</h2>
+        <p class="sub">Compare expected decisions with the policy loaded at dashboard startup. No tools run and no gateway settings change.</p>
+        <div class="policyInput">
+          <div>
+            <label for="policyCases"><strong>Test cases</strong> · JSON array</label>
+            <textarea class="mono" id="policyCases" rows="9" dir="ltr" spellcheck="false" autocomplete="off"
+              autocapitalize="off" autocorrect="off" aria-describedby="policyLimits"
+              placeholder="Paste test cases here or load the fictional example."></textarea>
+            <div class="policyActions">
+              <button id="policyRun" type="button">Run checks</button>
+              <button id="policySample" type="button">Load example</button>
+              <button id="policyClear" type="button">Clear</button>
+            </div>
+          </div>
+          <aside>
+            <label for="policyFile"><strong>Open a case file</strong></label>
+            <input id="policyFile" type="file" accept=".json,application/json" aria-describedby="policyLimits">
+            <p id="policyLimits">Use 1–500 fictional cases, up to 1 MiB. Keep credentials out. Only Run checks sends cases to this local dashboard.</p>
+            <details>
+              <summary>Setup and case format</summary>
+              <p>Start the dashboard on loopback with your own token and policy paths, then sign in.</p>
+              <code dir="ltr">sentinel ui --token-file PATH --policy-file PATH</code>
+              <p>Each case needs <code>id</code>, <code>server_id</code>, <code>tool_name</code> and <code>expect</code> (ALLOW, DENY or REQUIRE_HITL). Add <code>rule_id</code> to check the decision rule.</p>
+              <p>Optional inputs include <code>arguments</code>, <code>session_tainted</code>, <code>pinned_match</code> and <code>observed_hash</code>. These simulate gateway context. The example uses the website’s read-only policy.</p>
+            </details>
+          </aside>
+        </div>
+        <p id="policyStatus" role="status" aria-atomic="true"></p>
+        <div id="policyResults" hidden>
+          <div class="policyActions">
+            <strong id="policyCoverage"></strong>
+            <label><input type="checkbox" id="policyFailures"> Show failures only</label>
+          </div>
+          <p class="sub">Coverage counts configured tool names and server-specific entries exercised by cases, including failed checks.</p>
+          <div id="policyTable" tabindex="0" role="region" aria-label="Policy check results">
+            <table>
+              <thead><tr><th scope="col">Case</th><th scope="col">Expected</th><th scope="col">Actual</th><th scope="col">Rule</th><th scope="col">Result</th></tr></thead>
+              <tbody id="policyRows"></tbody>
+            </table>
+          </div>
+          <div class="policyNotes">
+            <div><h3 id="policyMissingTitle"></h3><ul id="policyMissing"></ul></div>
+            <div><h3 id="policyLintTitle"></h3><ul id="policyLint"></ul></div>
+          </div>
+        </div>
+      </section>
       <div class="card">
         <h2>Reproducible RedTeam Benchmark Results</h2>
         <div class="sub">Executed live against <code>eval/suites/mcp_attacks_v2.json</code> (zero external egress).</div>

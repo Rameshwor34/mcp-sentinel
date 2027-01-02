@@ -82,7 +82,43 @@ def freeze_example():
                 dict(label=label, decision=result.decision.value, rule=result.rule_id)
             )
         samples.append(cases)
-    return dict(profile=profile, samples=samples)
+    cases = [
+        dict(
+            id="approved-read",
+            server_id="docs",
+            tool_name="read_document",
+            arguments={"path": "notes.md"},
+            observed_hash=digest,
+            expect="ALLOW",
+            rule_id="policy_allow",
+        ),
+        dict(
+            id="outside-scope",
+            server_id="docs",
+            tool_name="read_document",
+            arguments={"path": "payroll.csv"},
+            observed_hash=digest,
+            expect="DENY",
+            rule_id="tool_argument_constraint",
+        ),
+        dict(
+            id="frozen-write",
+            server_id="docs",
+            tool_name="write_document",
+            arguments={"path": "notes.md"},
+            expect="DENY",
+            rule_id="emergency_read_only",
+        ),
+        dict(
+            id="missing-review",
+            server_id="docs",
+            tool_name="read_document",
+            arguments={"path": "notes.md"},
+            expect="DENY",
+            rule_id="tool_manifest_required",
+        ),
+    ]
+    return dict(profile=profile, samples=samples, cases=cases)
 
 
 def render():

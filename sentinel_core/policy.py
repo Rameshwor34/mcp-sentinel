@@ -325,15 +325,9 @@ def load_policy(path):
 
 
 def parse_policy(text):
-    import json
+    from .enterprise_protocol import decode_json
 
-    def unique(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("duplicate policy setting")
-        return result
-
-    data = json.loads(text, object_pairs_hook=unique)
+    data = decode_json(text.encode("utf8"))
     if not isinstance(data, dict) or "default_allow_tools" not in data:
         raise ValueError("explicit default required")
     return policy_from_mapping(data)

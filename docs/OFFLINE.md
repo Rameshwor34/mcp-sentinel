@@ -265,6 +265,68 @@ Example schedule.json
 
 Write `{"mode":"pause","bookmark":"maintenance"}` to state.json to hold queued tool calls. Use run to resume and drain to finish queued work and close the upstream input. Intake is bounded. The lifecycle file records environment names, warning fingerprints, process IDs, counts, outstanding request identifiers and operator bookmarks. Keep it private. Readiness requires an initialize reply. An optional restart budget applies only to immediate failures before intake opens. Forwarded operations are never automatically retried. Queue deadlines cover waiting and policy evaluation, not upstream execution. The write timeout monitors the child input pipe. Slow readers on the host output side can still block the proxy. Each supervised process handles a single host identity. Multi-session scheduling and retry estimates are available in the capacity simulator.
 
+### Test the gateway policy without running tools
+
+Download both fictional files from the [incident drill](https://rameshwor34.github.io/mcp-sentinel/#freeze).
+Open **Inspect the example policy** to find the two downloads. Run the check
+from their folder with the current Sentinel CLI installed.
+
+```sh
+sentinel policy-check --policy-file sentinel-read-only-example.json --cases sentinel-cases.json
+```
+
+For lint alone, omit `--cases`. A signed snapshot can use the same
+`--policy-manifest` and `--policy-public-key` as the gateway. The check
+uses the launch policy schema, independently of the offline `design`
+draft format. It never executes an MCP tool, opens a pin store or appends
+an audit event. Exit 0 means the assertions and lint checks passed. Exit 1
+signals a lint finding or failed expectation. Exit 2 signals invalid input.
+
+Supply 1 to 500 fictional cases as a UTF-8 JSON array, up to 1 MiB. The
+following example expects an unreviewed reader to be rejected by the drill
+policy when no observed manifest digest is supplied.
+
+```json
+[
+  {
+    "id": "needs-discovery",
+    "server_id": "docs",
+    "tool_name": "read_document",
+    "arguments": {"path": "notes.md"},
+    "expect": "DENY",
+    "rule_id": "tool_manifest_required"
+  }
+]
+```
+
+Every case needs a unique `id`, separate `server_id` and `tool_name`, and
+an `expect` decision of `ALLOW`, `DENY` or `REQUIRE_HITL`. Optional fields
+include `rule_id` to assert the exact rule, `arguments` (default empty),
+`session_tainted` (default false), `pinned_match` (default true) and
+`observed_hash` (default empty, otherwise a lowercase SHA-256 digest).
+These inputs model a decision. They do not run discovery, schema validation,
+DLP, transport checks or external services. The result cannot authorize a call.
+
+Lint checks include denied or unreachable controls, shadowed allow entries
+and required numeric arguments with no permitted values. Coverage counts
+the configured allow, deny and tool control selectors exercised by fixtures.
+Failed assertions count as exercised. Missing cases are informational.
+Review case IDs and tool names before sharing a report. It omits raw arguments.
+
+To use the same checks interactively, start a loopback dashboard with a
+private operator token file (32 to 256 URL-safe ASCII characters).
+
+```sh
+sentinel ui --token-file ~/.sentinel-ui-token --policy-file sentinel-read-only-example.json
+```
+
+Sign in using the username `sentinel` and the token as the password. In
+**RedTeam Eval**, load the fictional example or open the downloaded case
+file and select **Run checks**. Only submit synthetic data. The loopback
+API accepts the array at `POST /api/policy/check` with `application/json`
+and operator authentication. The dashboard uses its startup snapshot.
+Restart it to check a different version. No live gateway is reconfigured.
+
 ### Restrict tool arguments and freeze writes
 
 Add this configuration to a local policy JSON file. This example denies

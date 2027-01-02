@@ -112,3 +112,36 @@ html[data-theme=contrast] {
 #queries input,#queries select{width:100%;min-width:0}
 #viewList{max-width:19rem}
 #viewMessage:empty{display:none}
+
+#policyPanel{margin-bottom:1.25rem;font-size:.875rem;overflow-wrap:anywhere}
+#policyPanel .sub{font-size:.875rem;margin-bottom:1rem}
+.policyInput,.policyNotes{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(16rem,1fr);gap:1.2rem}
+.policyInput aside{border-inline-start:1px solid var(--border);padding-inline-start:1.2rem}
+#policyCases{display:block;width:100%;margin:.5rem 0 .75rem;padding:.75rem;resize:vertical;min-height:7rem;font-size:.82rem;line-height:1.55;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:8px}
+#policyCases::placeholder{color:var(--muted)}
+#policyFile{display:block;width:100%;margin:.5rem 0 .75rem;font-size:.8rem}
+#policyPanel details p,#policyLimits{color:var(--muted);margin-bottom:.5rem}
+#policyPanel details>code{display:block;padding:.7rem;margin:.5rem 0;background:var(--surface-2);border-radius:6px}
+.policyActions{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center}
+#policyRun{color:var(--bg);background:var(--cyan);border-color:var(--cyan)}
+#policyRun:hover{text-decoration:underline;text-underline-offset:3px}
+#policyStatus:not(:empty){margin-top:1rem;padding:.75rem 1rem;border-inline-start:3px solid var(--muted);background:var(--surface-2)}
+#policyStatus[data-state=error]{color:var(--rose);border-color:currentColor}
+#policyStatus[data-state=pass]{color:var(--emerald);border-color:currentColor}
+#policyResults{margin-top:1rem}
+#policyResults .policyActions{justify-content:space-between}
+#policyTable{margin:.7rem 0 1rem;overflow:auto;max-height:22rem;border:1px solid var(--border);border-radius:8px}
+#policyTable table{margin:0;min-width:36rem}
+#policyTable th,#policyTable td{text-align:start}
+#policyTable thead th{position:sticky;top:0;background:var(--surface-2);white-space:nowrap}
+#policyRows th{text-transform:none;font-size:inherit;letter-spacing:normal;color:var(--text)}
+#policyRows code{display:block}
+#policyRows td:last-child{color:var(--emerald);font-weight:700}
+#policyRows [data-outcome=fail] td:last-child{color:var(--rose)}
+.policyNotes{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr)}
+.policyNotes h3{font-size:.9rem}
+.policyNotes ul{padding-inline-start:1.25rem;max-height:12rem;overflow:auto}
+.policyNotes li{margin-top:.45rem}
+.policyNotes code{color:var(--amber)}
+@media(max-width:780px){.policyInput,.policyNotes{grid-template-columns:minmax(0,1fr)}.policyInput aside{border:0;padding:0}}
+@media print{#policyPanel{display:none}}

@@ -11,16 +11,19 @@ import asyncio
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from http.client import HTTPConnection, HTTPException
 import json
 from pathlib import Path
+import re
 import time
 import urllib.error
 import urllib.request
 import warnings
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict
 
 from sentinel_core.gateway import SentinelGatewayProcessor
 from sentinel_core.export_mask import clean
+from sentinel_core.policy_fixtures import MAX_BYTES
 
 ROUTES = {
     "health": "/healthz",
@@ -30,6 +33,7 @@ ROUTES = {
     "verify_audit": "/api/audit/verify",
     "events": "/api/events",
 }
+POST_ROUTES = {"check_policy": "/api/policy/check"}
 _reference = ContextVar("sentinel_reference", default=None)
 _deadline = ContextVar("sentinel_deadline", default=None)
 
@@ -136,8 +140,9 @@ def read_events(path):
 
 def compatibility(spec):
     return {
-        method: "get" in spec["paths"].get(route, {})
-        for method, route in ROUTES.items()
+        method: verb in spec["paths"].get(route, {})
+        for verb, methods in (("get", ROUTES), ("post", POST_ROUTES))
+        for method, route in methods.items()
     }
 
 
@@ -301,6 +306,100 @@ class SentinelClient:
 
     def verify_audit(self) -> Dict[str, Any]:
         return self._get_json("/api/audit/verify")
+
+    def check_policy(self, cases: list[dict]) -> Dict[str, Any]:
+        """Dry-run policy fixtures once against the local authenticated dashboard.
+
+        Use an HTTP loopback origin and a token from the configured operator file.
+        Cases and results are never passed to hooks, fixture recording or proxies.
+        """
+        if self.closed:
+            raise ValidationError("closed session")
+        if self.transport is not None:
+            raise ValidationError("policy checks require a direct connection")
+        origin = re.fullmatch(
+            r"http://(?:127\.0\.0\.1|localhost)(?::([1-9][0-9]{0,4}))?", self.base_url
+        )
+        if not origin or (port := int(origin[1] or 80)) > 65535:
+            raise ValidationError("expected an HTTP loopback origin")
+        token = self.bearer_token
+        if not isinstance(token, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{32,256}", token
+        ):
+            raise ValidationError("operator token required")
+        if not isinstance(cases, list) or not 1 <= len(cases) <= 500:
+            raise ValidationError("expected 1 to 500 policy cases")
+        try:
+            payload = json.dumps(
+                cases, allow_nan=False, ensure_ascii=False, separators=(",", ":")
+            ).encode()
+        except (TypeError, ValueError, RecursionError, OverflowError):
+            raise ValidationError("invalid policy cases") from None
+        if len(payload) > MAX_BYTES:
+            raise ValidationError("policy cases exceed 1 MiB")
+        path = POST_ROUTES["check_policy"]
+        meta = clean(dict(method="POST", path=path, reference=_reference.get()))[0]
+        if self.before:
+            self.before(dict(meta))
+        start = time.monotonic()
+        end = _deadline.get()
+        timeout = min(self.timeout, end - start) if end is not None else self.timeout
+        if timeout <= 0:
+            raise TransportError("deadline exceeded")
+        # Pin localhost to the listener address, bypass environment proxy settings
+        # and treat every redirect as an error without reading its target.
+        conn = HTTPConnection("127.0.0.1", port, timeout=timeout)
+        try:
+            conn.request(
+                "POST",
+                path,
+                payload,
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            with conn.getresponse() as response:
+                if response.status != 200:
+                    raise TransportError(f"HTTP {response.status}")
+                limit = 8 * MAX_BYTES
+                raw = response.read(limit + 1)
+                if len(raw) > limit:
+                    raise ValidationError("policy result exceeds 8 MiB")
+                data = json.loads(raw)
+        except (TransportError, ValidationError):
+            raise
+        except (OSError, HTTPException):
+            raise TransportError("local policy check failed") from None
+        except (ValueError, RecursionError):
+            raise ValidationError("invalid policy response") from None
+        finally:
+            conn.close()
+        if end is not None and time.monotonic() > end:
+            raise TransportError("deadline exceeded")
+        if (
+            not isinstance(data, dict)
+            or type(data.get("ok")) is not bool
+            or not isinstance(data.get("coverage"), dict)
+            or not isinstance(data.get("lint"), list)
+            or not isinstance(data.get("results"), list)
+            or len(data["results"]) != len(cases)
+            or not all(
+                isinstance(row, dict)
+                and isinstance(case, dict)
+                and row.get("id") == case.get("id")
+                and row.get("expected") == case.get("expect")
+                and row.get("actual") in ("ALLOW", "DENY", "REQUIRE_HITL")
+                and type(row.get("ok")) is bool
+                and isinstance(row.get("rule_id"), str)
+                for row, case in zip(data["results"], cases, strict=True)
+            )
+        ):
+            raise ValidationError("invalid policy response")
+        if self.after:
+            self.after(dict(meta, elapsed_seconds=time.monotonic() - start))
+        return data
 
 
 def guard_tool_call(

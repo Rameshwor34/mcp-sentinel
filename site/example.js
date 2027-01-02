@@ -252,6 +252,50 @@ const sentinelExample = {
           "rule": "emergency_read_only"
         }
       ]
+    ],
+    "cases": [
+      {
+        "id": "approved-read",
+        "server_id": "docs",
+        "tool_name": "read_document",
+        "arguments": {
+          "path": "notes.md"
+        },
+        "observed_hash": "bc98c392b0fe26929da89ce38ed3d1726cedb58dad7667c166ddcc523189e58f",
+        "expect": "ALLOW",
+        "rule_id": "policy_allow"
+      },
+      {
+        "id": "outside-scope",
+        "server_id": "docs",
+        "tool_name": "read_document",
+        "arguments": {
+          "path": "payroll.csv"
+        },
+        "observed_hash": "bc98c392b0fe26929da89ce38ed3d1726cedb58dad7667c166ddcc523189e58f",
+        "expect": "DENY",
+        "rule_id": "tool_argument_constraint"
+      },
+      {
+        "id": "frozen-write",
+        "server_id": "docs",
+        "tool_name": "write_document",
+        "arguments": {
+          "path": "notes.md"
+        },
+        "expect": "DENY",
+        "rule_id": "emergency_read_only"
+      },
+      {
+        "id": "missing-review",
+        "server_id": "docs",
+        "tool_name": "read_document",
+        "arguments": {
+          "path": "notes.md"
+        },
+        "expect": "DENY",
+        "rule_id": "tool_manifest_required"
+      }
     ]
   }
 };

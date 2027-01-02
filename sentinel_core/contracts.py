@@ -18,15 +18,27 @@ HTTP = {"get", "post", "delete", "put", "patch", "head", "options", "trace"}
 def routes():
     tree = ast.parse(Path(server.__file__).read_text(encoding="utf8"))
     result = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Compare)
-            and isinstance(node.left, ast.Name)
-            and node.left.id == "path"
+    for handler in ast.walk(tree):
+        if not isinstance(handler, ast.FunctionDef) or not handler.name.startswith(
+            "do_"
         ):
-            for part in ast.walk(node.comparators[0]):
-                if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                    result.add("GET " + part.value)
+            continue
+        method = handler.name[3:]
+        if method.lower() not in HTTP:
+            continue
+        for node in ast.walk(handler):
+            if (
+                isinstance(node, ast.Compare)
+                and isinstance(node.left, ast.Name)
+                and node.left.id == "path"
+            ):
+                for part in ast.walk(node.comparators[0]):
+                    if (
+                        isinstance(part, ast.Constant)
+                        and isinstance(part.value, str)
+                        and part.value.startswith("/")
+                    ):
+                        result.add(method + " " + part.value)
     return result - {"GET /", "GET /index.html", "GET /favicon.ico"}
 
 
@@ -51,11 +63,19 @@ def preview(key, op):
             value = p.get("example", p.get("schema", {}).get("default"))
             if value is not None:
                 args[p["name"]] = value
-    return (
-        key
-        + ("?" + urlencode(args) if args else "")
-        + " HTTP/1.1\r\nHost: 127.0.0.1:8420\r\n\r\n"
-    )
+    uri = key + ("?" + urlencode(args) if args else "")
+    lines = [uri + " HTTP/1.1", "Host: 127.0.0.1:8420"]
+    if any("operatorToken" in scheme for scheme in op.get("security", [])):
+        lines.append("Authorization: Bearer <operator-token>")
+    content = op.get("requestBody", {}).get("content", {}).get("application/json", {})
+    body = ""
+    if "example" in content:
+        body = json.dumps(content["example"], indent=2)
+        lines += [
+            "Content-Type: application/json",
+            f"Content-Length: {len(body.encode())}",
+        ]
+    return "\r\n".join([*lines, "", body])
 
 
 def summarize(spec):
@@ -103,7 +123,7 @@ def summarize(spec):
 
 
 def inspect(spec, previous=None, coverage=None):
-    from sdks.python.mcp_sentinel_sdk import ROUTES
+    from sdks.python.mcp_sentinel_sdk import POST_ROUTES, ROUTES
 
     result = summarize(spec)
     expected = set(dict(operations(spec)))
@@ -120,7 +140,7 @@ def inspect(spec, previous=None, coverage=None):
         other = set(
             re.findall(r'"(/(?:api/[^"?]+|healthz))"', ts.read_text(encoding="utf8"))
         )
-        python = set(ROUTES.values())
+        python = set(ROUTES.values()) | set(POST_ROUTES.values())
         result["client_routes"] = dict(
             python_only=sorted(python - other),
             typescript_only=sorted(other - python),
@@ -170,16 +190,17 @@ def declarations(spec):
     lines = []
     names = set()
     for key, op in operations(spec):
-        for status, response in op["responses"].items():
-            for i, body in enumerate(response.get("content", {}).values()):
-                name = (
-                    "Response_"
-                    + re.sub(
-                        "[^a-zA-Z0-9_]", "_", op.get("operationId", key) + "_" + status
-                    )
-                    + "_"
-                    + str(i)
+        messages = [("Request", "", op.get("requestBody", {}))]
+        messages.extend(
+            ("Response", "_" + status, response)
+            for status, response in op["responses"].items()
+        )
+        for prefix, suffix, message in messages:
+            for i, body in enumerate(message.get("content", {}).values()):
+                ident = re.sub(
+                    "[^a-zA-Z0-9_]", "_", op.get("operationId", key) + suffix
                 )
+                name = f"{prefix}_{ident}_{i}"
                 if name in names:
                     raise ValueError("generated name collision")
                 names.add(name)
@@ -225,6 +246,8 @@ def explorer(spec):
             + escape(op.get("summary", ""))
             + "</summary>"
         )
+        if op.get("description"):
+            blocks.append("<p>" + escape(op["description"]) + "</p>")
         blocks.append("<pre>" + escape(preview(key, op)) + "</pre>")
         for status, response in op["responses"].items():
             blocks.append(

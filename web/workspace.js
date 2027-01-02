@@ -18,6 +18,156 @@ function create(tag,text,parent){
  const el=document.createElement(tag);el.textContent=text;
  if(parent)parent.append(el);return el
 }
+
+function setupPolicyCheck(){
+ const editor=by("policyCases"),file=by("policyFile"),run=by("policyRun"),status=by("policyStatus");
+ const rows=by("policyRows"),failed=by("policyFailures"),results=by("policyResults");
+ const limit=1024*1024;
+ const example=[
+   {id:"read-notes",server_id:"docs",tool_name:"read_document",arguments:{path:"notes.md"},
+    observed_hash:"bc98c392b0fe26929da89ce38ed3d1726cedb58dad7667c166ddcc523189e58f",expect:"ALLOW"},
+   {id:"write-notes",server_id:"docs",tool_name:"write_document",arguments:{path:"notes.md"},
+    expect:"DENY",rule_id:"emergency_read_only"}
+ ];
+ const errors={
+   400:"Check each case against the case format. Use distinct IDs and valid inputs.",
+   401:"Sign in to the dashboard before checking the policy.",
+   403:"Access denied. Check your sign-in and use the local dashboard address.",
+   404:"Policy checks are disabled. Start sentinel ui with --token-file and --policy-file.",
+   413:"The case file exceeds the 1 MiB limit.",
+   415:"The dashboard requires a JSON request.",
+   503:"The policy is unavailable. Check the configured file and its validity."
+ };
+ let original=null,revision=0,request=null;
+ function notify(text,kind=""){
+   status.textContent=text;
+   status.dataset.state=kind;
+ }
+ function busy(active){
+   run.disabled=file.disabled=by("policySample").disabled=active;
+   editor.readOnly=active;
+   results.setAttribute("aria-busy",String(active));
+ }
+ function reset(){
+   revision++;
+   request?.abort();
+   request=null;
+   busy(false);
+   original=null;
+   results.hidden=true;
+   failed.checked=false;
+   for(const id of ["policyRows","policyMissing","policyLint","policyCoverage","policyMissingTitle","policyLintTitle"]){
+     by(id).replaceChildren();
+   }
+   file.value="";
+   notify("");
+ }
+ editor.oninput=reset;
+ by("policyClear").onclick=()=>{
+   reset();
+   editor.value="";
+   editor.focus();
+ };
+ by("policySample").onclick=()=>{
+   reset();
+   editor.value=JSON.stringify(example,null,2);
+   notify("Two fictional cases loaded. Your local policy may produce different decisions.");
+ };
+ file.onchange=async()=>{
+   const selected=file.files[0];
+   if(!selected)return;
+   reset();
+   editor.value="";
+   if(selected.size>limit)return notify(errors[413],"error");
+   const ticket=revision;
+   busy(true);
+   try{
+     const bytes=await selected.arrayBuffer();
+     if(ticket!==revision)return;
+     // Keep the original line endings even though textarea normalizes them.
+     original=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
+     editor.value=original;
+     notify("File loaded. Review the cases before running checks.");
+   }catch{
+     if(ticket===revision)notify("Unable to read the file. Choose a UTF-8 JSON file.","error");
+   }finally{
+     if(ticket===revision)busy(false);
+   }
+ };
+ failed.onchange=()=>{
+   for(const row of rows.rows)row.hidden=failed.checked&&row.dataset.outcome==="pass";
+   by("policyTable").scrollTop=0;
+ };
+ function show(data,total){
+   const {ok,coverage,lint,results:items}=data;
+   if(typeof ok!=="boolean"||!Array.isArray(items)||items.length!==total||
+      !Array.isArray(lint)||!Array.isArray(coverage?.missing)||
+      !Number.isInteger(coverage.configured)||!Number.isInteger(coverage.covered)||
+      !(coverage.percent===null||Number.isFinite(coverage.percent)))throw Error();
+   const fragment=document.createDocumentFragment();
+   let passed=0;
+   for(const item of items){
+     if(typeof item.ok!=="boolean"||![item.id,item.expected,item.actual,item.rule_id].every(x=>typeof x==="string"))throw Error();
+     const row=create("tr","",fragment);
+     row.dataset.outcome=item.ok?"pass":"fail";
+     const name=create("th",item.id,row);
+     name.scope="row";
+     const expected=create("td",item.expected,row);
+     if(item.expected_rule_id)create("code",item.expected_rule_id,expected);
+     create("td",item.actual,row);
+     create("code",item.rule_id,create("td","",row));
+     create("td",item.ok?"Pass":"Fail",row);
+     if(item.ok)passed++;
+   }
+   rows.replaceChildren(fragment);
+   failed.disabled=passed===total;
+   const percent=coverage.percent===null?"":" ("+coverage.percent+"%)";
+   by("policyCoverage").textContent=coverage.configured?
+     count(coverage.covered)+" of "+count(coverage.configured)+" tool entries covered"+percent:
+     "No configured tool entries to measure";
+   by("policyMissingTitle").textContent="Uncovered entries · "+count(coverage.missing.length);
+   for(const tool of coverage.missing)create("li",tool,by("policyMissing"));
+   by("policyLintTitle").textContent="Policy findings · "+count(lint.length);
+   for(const finding of lint){
+     const li=create("li","",by("policyLint"));
+     create("code",finding.code,li);
+     li.append(" ",[finding.tool,finding.message].filter(Boolean).join(" — "));
+   }
+   results.hidden=false;
+   by("policyTable").scrollTop=0;
+   notify((ok?"Checks passed. ":"Review needed. ")+passed+" of "+total+" cases passed. "+lint.length+" policy findings.",ok?"pass":"error");
+ }
+ run.onclick=async()=>{
+   const raw=original??editor.value;
+   reset();
+   original=raw;
+   if(new TextEncoder().encode(raw).length>limit)return notify(errors[413],"error");
+   let cases;
+   try{cases=JSON.parse(raw.replace(/^\uFEFF/,""))}catch{return notify("Enter valid JSON or load the example.","error")}
+   if(!Array.isArray(cases)||!cases.length||cases.length>500)return notify("Use a JSON array of 1–500 cases.","error");
+   const ticket=revision,controller=new AbortController();
+   request=controller;
+   const timer=setTimeout(()=>controller.abort(),30000);
+   busy(true);
+   notify("Checking "+cases.length+" cases…");
+   try{
+     const response=await fetch("/api/policy/check",{
+       method:"POST",mode:"same-origin",credentials:"same-origin",redirect:"error",cache:"no-store",
+       headers:{"Content-Type":"application/json"},body:raw,signal:controller.signal
+     });
+     if(ticket!==revision)return;
+     if(!response.ok)return notify(errors[response.status]||"Policy check failed. Check the local dashboard.","error");
+     const data=await response.json();
+     if(ticket===revision)show(data,cases.length);
+   }catch{
+     if(ticket===revision)notify(controller.signal.aborted?"Policy check timed out.":"Could not verify results. Check the local dashboard and retry.","error");
+   }finally{
+     clearTimeout(timer);
+     if(ticket===revision){request=null;busy(false)}
+   }
+ };
+}
+setupPolicyCheck();
 const workspace=by("workspace");
 workspace.innerHTML=[
  '<div class="toolbar"><span id="source">Live workspace</span><button id="palette">Find a view</button><button id="tourStart">Take a tour</button><button id="help">Shortcuts</button><button id="pause">Pause updates</button><button id="print">Print</button></div>',

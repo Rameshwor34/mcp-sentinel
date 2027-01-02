@@ -181,11 +181,13 @@ if (typeof document !== "undefined") {
   renderFreeze();
   const policy = JSON.stringify(profile,null,2);
   el("freezeJson").textContent = policy;
-  el("freezeDownload").onclick = () => {
+  function downloadJson(fileName, text) {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([policy], {type:"application/json"}));
-    link.download = "sentinel-read-only-example.json";
+    link.href = URL.createObjectURL(new Blob([text], {type:"application/json"}));
+    link.download = fileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-  };
+  }
+  el("freezeDownload").onclick = () => downloadJson("sentinel-read-only-example.json", policy);
+  el("caseDownload").onclick = () => downloadJson("sentinel-cases.json", JSON.stringify(sentinelExample.freeze.cases,null,2));
 }

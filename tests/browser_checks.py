@@ -70,6 +70,11 @@ def dashboard_check(browser, root):
         patch.object(governance, "scan_local_clients", fake_scan),
         ThreadingHTTPServer(("127.0.0.1", 0), BrowserHandler) as http,
     ):
+        from sentinel_core.policy import policy_from_mapping
+        from tools.site_model import freeze_example
+
+        examples = freeze_example()
+        http.policy_engine = policy_from_mapping(examples["profile"])
         http.token_file = root / "test-token"
         http.token_file.write_text("b" * 42)
         thread = Thread(target=http.serve_forever, daemon=True)
@@ -118,6 +123,35 @@ def dashboard_check(browser, root):
             page.locator("#palette").click()
             page.keyboard.press("Escape")
             assert page.locator("#palette").evaluate("el=>el===document.activeElement")
+            page.locator("[data-tab=eval]").click()
+            page.locator("#policySample").click()
+            page.locator("#policyRun").click()
+            page.locator("#policyStatus").filter(
+                has_text="2 of 2 cases passed"
+            ).wait_for()
+            assert "100%" in page.locator("#policyCoverage").inner_text()
+            bad_case = examples["cases"][0]
+            bad_case.update(id="<img src=x>", expect="DENY")
+            page.locator("#policyFile").set_input_files(
+                {
+                    "name": "fictional.json",
+                    "mimeType": "application/json",
+                    "buffer": json.dumps(examples["cases"]).encode(),
+                }
+            )
+            page.locator("#policyStatus").filter(has_text="File loaded").wait_for()
+            assert page.locator("#policyResults").is_hidden()
+            page.locator("#policyRun").click()
+            page.locator("#policyStatus").filter(
+                has_text="3 of 4 cases passed"
+            ).wait_for()
+            assert page.locator("#policyRows img").count() == 0
+            page.locator("#policyFailures").check()
+            assert page.locator("#policyRows tr:visible").count() == 1
+            assert "<img src=x>" in page.locator("#policyRows tr:visible").inner_text()
+            page.locator("#policyClear").click()
+            assert page.locator("#policyCases").input_value() == ""
+            assert page.locator("#policyResults").is_hidden()
             page.locator("[data-tab=graph]").click()
             page.locator("#graph-svg g").first.focus()
             page.keyboard.press("ArrowRight")
@@ -419,6 +453,18 @@ def site_check(browser, url):
     raw = saving.value.path().read_text(encoding="utf8")
     assert parse_policy(raw).config.emergency_read_only
     assert json.loads(raw) == freeze_example()["profile"]
+    with page.expect_download() as cases_download:
+        page.locator("#caseDownload").click()
+    from sentinel_core.policy_checks import check_policy
+    from sentinel_core.policy_fixtures import parse_cases
+
+    checked = check_policy(
+        parse_policy(raw), parse_cases(cases_download.value.path().read_bytes())
+    )
+    assert checked["ok"] and len(checked["results"]) == 4
+    command = page.locator("#checkCommand").inner_text()
+    assert saving.value.suggested_filename in command
+    assert cases_download.value.suggested_filename in command
     page.locator("#budget").press("Home")
     assert page.locator("#score").inner_text() == "2.2547"
     assert page.locator("#edges li").count() == 7
