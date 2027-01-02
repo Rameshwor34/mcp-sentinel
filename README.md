@@ -39,6 +39,16 @@ command in the host configuration. Both standard and supervised stdio modes read
 the file at launch. Restart after editing. An empty allowlist in strict mode denies
 all tool calls. The UI and public playground do not configure the proxy.
 
+## Roadmap evidence
+
+From a source checkout, run `python tools/roadmap.py` for an index summary or
+`python tools/roadmap.py --roadmap offline --item 64` for one entry. Use
+`--out evidence.json` to write the full index. The offline list has 600 proposals.
+The older enterprise plan groups 500 items, with varying levels of detail.
+A named test points to reviewed assertions. A numbered reference points to a
+source comment or checklist. Section-only entries still need individual review.
+These counts describe traceability. Run `python -m pytest` to check behavior.
+
 ## Key Capabilities (Implemented in This Release)
 
 | Subsystem | Module | Status | What It Does |

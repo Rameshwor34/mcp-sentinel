@@ -421,7 +421,9 @@ def execute(args):
             transcript.diagram(report, args.svg)
         return report
     if args.action == "manifest-diff":
-        return catalog_review.history([load(p) for p in args.files])
+        return catalog_review.history(
+            [load(p) for p in args.files], load(args.corpus) if args.corpus else None
+        )
     if args.action == "schema-review":
         snapshot = load(args.file)
         report = catalog_review.review(snapshot, args.search)
@@ -795,6 +797,9 @@ def register(sub):
         "Compare two or more tools/list snapshots in chronological order",
     )
     diff.add_argument("files", nargs="+", type=Path)
+    diff.add_argument(
+        "--corpus", type=Path, help="identify newly incompatible calls by row index"
+    )
     schema = command(
         "schema-review",
         "Inspect fields and common constraints in a tools/list snapshot",

@@ -1,0 +1,270 @@
+"""Build an evidence inventory from the checkout without running product code."""
+
+import argparse
+import ast
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+AREAS = [
+    ("inventory", "offline"),
+    ("scan_review", "scan_review"),
+    ("migration", "migration"),
+    ("catalog_store catalog_review", "catalog_locks offline"),
+    ("lock_review", "catalog_locks"),
+    ("schema_examples catalog_review", "schema_examples offline"),
+    ("supervisor", "supervisor"),
+    ("transcript", "offline supervisor"),
+    ("traffic", "supervisor"),
+    ("workbench", "workbench"),
+    ("workbench policy", "workbench proxy_policy"),
+    ("replay_study", "replay_study"),
+    ("reviewer", "reviewer"),
+    ("export_mask", "export_mask"),
+    ("lineage", "lineage"),
+    ("archive_review", "archives"),
+    ("maintenance archive_review", "maintenance archives"),
+    ("graph_review planner", "archives planner"),
+    ("planner", "planner"),
+    ("trends", "trends"),
+    ("trends", "trends"),
+    ("incidents", "incidents"),
+    ("delivery_lab", "delivery_lab"),
+    ("cli/console.py", "console"),
+    ("web/workspace.js", "tests/browser_checks.py"),
+    ("web/workspace.js web/workspace.css", "tests/browser_checks.py"),
+    ("sdks/python/mcp_sentinel_sdk.py", "client_extensions"),
+    (
+        "contracts sdks/typescript/index.ts",
+        "contracts tests/sdk_contract.mjs client_extensions",
+    ),
+    ("quality eval_harness", "learning_quality eval_reports"),
+    ("learning", "learning_quality"),
+]
+# Only name individual cases after reviewing their assertions.
+CASES = {
+    "offline:test_profile_tree": [2, 3, 6, 8, 10, 17, 20],
+    "offline:test_paths_and_names": [4, 5, 11, 12, 13, 14, 15],
+    "offline:test_bad_config": [9],
+    "offline:test_keys": [18],
+    "offline:test_dates_and_diagnostics": [1, 7, 16, 19],
+    "scan_review:test_notes_exceptions_and_gate": [
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        37,
+        38,
+        40,
+    ],
+    "scan_review:test_regression_fixtures": [29, 39],
+    "scan_review:test_rating_explanation": [36],
+    "migration:test_preview_apply_restore": [
+        41,
+        42,
+        43,
+        44,
+        46,
+        48,
+        49,
+        50,
+        52,
+        53,
+        57,
+        60,
+    ],
+    "migration:test_change_guard_and_conflict": [45, 56],
+    "migration:test_preflight_and_stage": [51, 54, 58],
+    "migration:test_interrupted": [47],
+    "migration:test_recover_after_write": [55],
+    "migration:test_echo": [59],
+    "catalog_locks:test_pending_and_history": [61, 62, 68, 69, 70, 71, 75, 76, 77, 80],
+    "catalog_locks:test_call_impact": [64, 65, 66, 67, 72, 74],
+    "offline:test_catalog": [
+        63,
+        73,
+        78,
+        79,
+        104,
+        105,
+        106,
+        107,
+        112,
+        113,
+        114,
+        115,
+        116,
+        117,
+        119,
+    ],
+    "catalog_locks:test_lock_report": [
+        81,
+        82,
+        83,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        95,
+        96,
+        97,
+        98,
+        100,
+    ],
+    "catalog_locks:test_lock_merge": [84, 94],
+    "catalog_locks:test_lock_upgrade_and_schema": [85, 93, 99],
+    "schema_examples:test_examples": [101, 102, 108, 109, 110, 111, 118, 120],
+    "schema_examples:test_boundary_values": [103],
+    "export_mask:test_channel_expectations": [277, 279],
+    "lineage:test_compressed_html": [291],
+    "trends:test_report_history_and_portable_baseline": [393, 398, 399, 405, 415],
+    "learning_quality:test_trial_detects_residue_and_reports_gaps": [564, 574],
+}
+MODULES = [
+    "auth",
+    "authz",
+    "crypto",
+    "protocol",
+    "scale_storage",
+    "policy_dlp",
+    "ai_sandbox",
+    "supply_threat",
+    "audit_compliance",
+    "siem_hitl",
+    "fleet_cloud",
+    "ui_commercial",
+]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def expand(ids):
+    for token in re.split(r"\s*[,&]\s*", ids):
+        start, _, end = token.strip().partition("-")
+        yield from range(int(start), int(end or start) + 1)
+
+
+def enterprise():
+    notes = defaultdict(list)
+    doc = "docs/ENTERPRISE_ROADMAP_500.md"
+    for line, s in enumerate(read(doc).splitlines(), 1):
+        m = re.match(r"^- \[x\] (\d+)\. (.+)", s)
+        if m:
+            notes[int(m[1])].append(dict(path=doc, line=line, description=m[2]))
+    rows = []
+    for idx, name in enumerate(MODULES):
+        path = f"sentinel_core/enterprise_{name}.py"
+        lo = idx * 25 + 1 if idx < 4 else 101 + (idx - 4) * 50
+        n = 25 if idx < 4 else 50
+        for line, s in enumerate(read(path).splitlines(), 1):
+            m = (
+                re.match(r"^# ([\d &\-]+)\. (.+)", s)
+                if idx in (2, 3)
+                else re.search(r'"""(.+?) \(items? ([\d ,\-&]+)\)', s)
+            )
+            if not m:
+                continue
+            ids, desc = m.groups() if idx in (2, 3) else m.groups()[::-1]
+            for ident in expand(ids):
+                if lo <= ident < lo + n:
+                    notes[ident].append(dict(path=path, line=line, description=desc))
+        test = "pass1" if idx < 2 else "pass2" if idx < 4 else "passes_3_to_10"
+        for ident in range(lo, lo + n):
+            rows.append(
+                dict(
+                    id=ident,
+                    source=[path],
+                    tests=[f"tests/test_enterprise_{test}.py"],
+                    references=notes[ident],
+                    evidence="numbered reference" if notes[ident] else "section only",
+                )
+            )
+    return rows
+
+
+def offline():
+    data = read("docs/ZERO_COST_IDEAS_600.md")
+    rows = []
+    cases = {}
+    for pair, ids in CASES.items():
+        module, name = pair.split(":")
+        path = f"tests/test_{module}.py"
+        tree = ast.parse(read(path))
+        func = next(
+            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name
+        )
+        if not any(isinstance(n, ast.Assert) for n in ast.walk(func)):
+            raise ValueError(pair)
+        for ident in ids:
+            if ident in cases or not 1 <= ident <= 600:
+                raise ValueError(ident)
+            cases[ident] = dict(path=path, line=func.lineno, test=name)
+    for m in re.finditer(r"^(\d+)\. \*\*(.+?)\*\* . (.+)$", data, re.M):
+        ident = int(m[1])
+        src, tests = AREAS[(ident - 1) // 20]
+        rows.append(
+            dict(
+                id=ident,
+                title=m[2],
+                goal=m[3],
+                source=[
+                    k if "/" in k else f"sentinel_core/{k}.py" for k in src.split()
+                ],
+                tests=[k if "/" in k else f"tests/test_{k}.py" for k in tests.split()],
+                case=cases.get(ident),
+                evidence="named test" if ident in cases else "section only",
+            )
+        )
+    return rows
+
+
+def inventory():
+    result = {"enterprise": enterprise(), "offline": offline()}
+    for key, size in [("enterprise", 500), ("offline", 600)]:
+        rows = result[key]
+        if [r["id"] for r in rows] != list(range(1, size + 1)):
+            raise ValueError(f"incomplete {key} numbering")
+        for path in {p for row in rows for p in row["source"] + row["tests"]}:
+            if not (ROOT / path).is_file():
+                raise FileNotFoundError(path)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, help="create new JSON inventory")
+    parser.add_argument("--item", type=int)
+    parser.add_argument("--roadmap", choices=["enterprise", "offline"])
+    args = parser.parse_args()
+    result = inventory()
+    if args.roadmap:
+        result = {args.roadmap: result[args.roadmap]}
+    if args.item is not None:
+        result = {k: [r for r in v if r["id"] == args.item] for k, v in result.items()}
+        if not any(result.values()):
+            parser.error("item outside selected roadmap")
+    if args.out:
+        with args.out.open("x", encoding="utf8") as stream:
+            json.dump(result, stream, indent=2)
+    if args.item is None:
+        result = {
+            key: Counter(r["evidence"] for r in rows) for key, rows in result.items()
+        }
+    print(json.dumps(result, indent=2))

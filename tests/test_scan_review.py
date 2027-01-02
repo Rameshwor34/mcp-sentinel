@@ -106,3 +106,21 @@ def test_regression_fixtures(tmp_path):
         r["passed"] for r in review([path], {"exceptions": exceptions})["regressions"]
     )
     assert len(review([path], rule="CONFIG_SHELL_EXEC")["findings"]) == 1
+
+
+def test_rating_explanation(tmp_path):
+    path = tmp_path / "servers"
+    path.write_text(
+        json.dumps(
+            {"servers": {"x": {"command": "bash", "url": "http://example.invalid"}}}
+        )
+    )
+    findings = review([path])["findings"]
+    assert len(findings) == 2
+    for item in findings:
+        assert item["severity"].upper() == "HIGH"
+        assert item["reason"] == glossary()[item["rule"]]["reason"]
+        assert item["confidence"] > 0.8 and item["evidence"]
+    assert "shell" in next(
+        f["reason"] for f in findings if f["rule"] == "CONFIG_SHELL_EXEC"
+    )

@@ -340,3 +340,18 @@ retained aggregates. The baseline file omits event IDs. Pass the full report as
 use `--previous aggregate.json --freeze` for a portable reference. Starting a
 new run without a reference resets the learned state and preserves old files.
 Use `rehearse --html coverage.html` for expected decision counts and coverage gaps.
+
+### Recovery and compatibility
+
+After an interrupted migration has stopped, run
+`sentinel migrate settings.json --recover private/RECORD.pending` with the exact
+journal name shown by a preview. Review whether the file is unchanged, applied
+or in conflict. Repeat with `--finalize` to archive a reconciled journal in
+the same private directory. This requires hard link support. Config files are
+never changed by recovery. Keep the journals private, including cancelled ones.
+
+Use `sentinel manifest-diff old.json new.json --corpus calls.json` with an array
+of objects containing `name` and `arguments`. Each revision lists newly invalid
+calls by zero-based index. A previously invalid call is excluded from the delta.
+Compare one server per batch. Results reflect the supported schema subset.
+The report can include schema defaults and property names.

@@ -50,6 +50,9 @@ def test_pending_and_history(tmp_path):
         field="/properties/x",
         rehearse=True,
     )
+    assert (
+        result["server"] == "local" and result["timeline"][-1]["comment"] == "widened"
+    )
     assert result["rehearsal"] == {"matches": True, "count": 1}
     assert [r["field"]["maximum"] for r in result["timeline"]] == [1, 3]
     assert ManifestPinStore(db).verify_tool(
@@ -133,3 +136,75 @@ def test_lock_merge(tmp_path, capsys):
     file.write_text("<<<<<<< HEAD\n{}\n=======\n")
     assert main(["locks", str(file)]) == 2
     assert "lines [1, 3]" in capsys.readouterr().err
+
+
+def test_call_impact(tmp_path):
+    initial = snapshot(3)
+    initial["server_id"] = "local"
+    initial["tools"].append({"name": "removed"})
+    updated = snapshot(7)
+    schema = updated["tools"][0]["inputSchema"]
+    schema["required"] = ["x"]
+    schema["properties"]["x"].update(default=2, enum=[1, 2])
+    a, b, c, result = [tmp_path / k for k in ("old", "new", "calls", "impact")]
+    a.write_text(json.dumps(initial))
+    b.write_text(json.dumps(updated))
+    c.write_text(
+        json.dumps(
+            [
+                {"name": "demo", "arguments": {"note": "do-not-export"}},
+                {"name": "demo", "arguments": {"x": 2}},
+                {"name": "demo", "arguments": {"x": 1000}},
+            ]
+        )
+    )
+    assert (
+        main(
+            ["manifest-diff", str(a), str(b), "--corpus", str(c), "--out", str(result)]
+        )
+        == 0
+    )
+    report = json.loads(result.read_text())
+    assert report["server_id"] == "local"
+    diff = report["revisions"][0]
+    assert diff["removed"] == ["removed"]
+    assert diff["incompatible_calls"] == [
+        dict(index=0, tool="demo", errors=[dict(path="", reason="missing x")])
+    ]
+    assert "do-not-export" not in result.read_text()
+    changes = {r["keyword"]: r for r in diff["changed"]["demo"]["fields"]}
+    assert changes["enum"]["change"] == "added"
+    assert changes["maximum"]["range"] == "widened"
+    assert "omitted" in changes["default"]["impact"]
+    updated["server_id"] = "another"
+    b.write_text(json.dumps(updated))
+    assert main(["manifest-diff", str(a), str(b)]) == 2
+
+
+def test_lock_upgrade_and_schema(tmp_path):
+    old = build_mcp_lockfile({"demo": {"command": "python"}})
+    old["private_key"] = "fictional"
+    base, target, report, schema = [
+        tmp_path / k for k in ("source", "target", "report", "schema")
+    ]
+    base.write_text(json.dumps(old))
+    assert (
+        main(
+            [
+                "locks",
+                "--base",
+                str(base),
+                "--upgrade",
+                "--write",
+                str(target),
+                "--out",
+                str(report),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(base.read_text()) == old
+    assert json.loads(target.read_text())["lockfileVersion"] == 2
+    assert json.loads(report.read_text())["masked_categories"]["KEY_NAME"] == 1
+    assert main(["locks", "--schema", "--out", str(schema)]) == 0
+    assert json.loads(schema.read_text())["properties"]["lockfileVersion"]["const"] == 2
