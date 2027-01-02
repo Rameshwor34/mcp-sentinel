@@ -102,6 +102,28 @@ def test_window(tmp_path, monkeypatch):
         assert viewer.load(output)
         assert viewer.verify_button.instate(["disabled"])
         assert "Snapshot only" in viewer.verify_label.get()
+        viewer.load_demo()
+        assert len(viewer.rows) == 96 and viewer.demo
+        assert viewer.verify_button.instate(["disabled"])
+        viewer.decision.set("REQUIRE_HITL")
+        assert len(viewer.filtered) == 8
+        viewer.tree.selection_set("0")
+        window = viewer.show_trace()
+        output = tmp_path / "demo.json"
+        viewer.save()
+        assert viewer.load(output) and viewer.demo
+        viewer.reload()
+        assert len(viewer.rows) == 8
+        assert viewer.load(path)
+        output = tmp_path / "review.html"
+        for parent in window.winfo_children():
+            for button in parent.winfo_children():
+                if (
+                    button.winfo_class() == "TButton"
+                    and button.cget("text") == "Save printable review"
+                ):
+                    button.invoke()
+        assert "Fictional demonstration" in output.read_text(encoding="utf8")
     finally:
         root.destroy()
 
@@ -124,3 +146,19 @@ def test_readonly_integrity_and_timelines(tmp_path):
         db.execute("UPDATE security_events SET tool_name='changed' WHERE seq=1")
         db.commit()
     assert "Broken chain" in verify_readonly(path)
+
+
+def test_printable_review(tmp_path):
+    from cli.desktop import incident_report
+
+    path = tmp_path / "db"
+    ledger(path)
+    rows, _ = read_events(path)
+    rows[0].update(tool_name="<script>text</script>", args_redacted="secret")
+    html = incident_report(rows, limited=True)
+    assert "2 events / 1 denied" in html and "5,000" in html
+    assert "<script>" not in html and "&lt;script&gt;" in html and "secret" not in html
+    assert html.index(">ALLOW<") < html.index(">DENY<")
+    assert "default-src 'none'" in html
+    with pytest.raises(ValueError):
+        incident_report(rows + [dict(rows[0], trace_id="other")])

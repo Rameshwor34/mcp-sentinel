@@ -610,6 +610,7 @@ def enterprise():
         (23, ["cli/main.py", "sentinel_core/server.py"], "test_operator_auth"),
         (468, ["web/workspace.js", "web/workspace.css"], "dashboard_check"),
         (473, ["web/workspace.js"], "dashboard_check"),
+        (475, ["cli/desktop.py"], "test_printable_review"),
         (474, ["web/workspace.js", "web/dashboard.js"], "dashboard_check"),
         (108, ["sentinel_core/policy.py", "cli/main.py"], "test_reload_and_minimize"),
         (
@@ -643,6 +644,7 @@ def enterprise():
             "test_airgap_digest": "tests/test_chart.py",
             "test_restricted_pod_and_network": "tests/test_chart.py",
             "test_pin_review": "tests/test_site.py",
+            "test_printable_review": "tests/test_desktop.py",
             "test_window": "tests/test_desktop.py",
             "dashboard_check": "tests/browser_checks.py",
             "test_operator_auth": "tests/test_ui_auth.py",

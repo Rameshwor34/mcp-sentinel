@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from html import escape
 import math
 import os
 from pathlib import Path
@@ -29,8 +30,14 @@ LIMIT = 5000
 
 
 def read_events(path):
+    return _read_events(path)[:2]
+
+
+def _read_events(path):
+    ledger = demo = limited = False
     with path.open("rb") as stream:
         if stream.read(16) == b"SQLite format 3\x00":
+            ledger = True
             with reader(path) as db:
                 rows = [
                     dict(row)
@@ -43,7 +50,10 @@ def read_events(path):
             if os.fstat(stream.fileno()).st_size > 16 * 1024 * 1024:
                 raise ValueError("snapshot exceeds 16 MiB")
             stream.seek(0)
-            rows = json.load(stream)["events"]
+            snapshot = json.load(stream)
+            rows = snapshot["events"]
+            demo = snapshot.get("demo") is True
+            limited = snapshot.get("limited") is True
     if not isinstance(rows, list):
         raise ValueError("invalid events")
     clean = []
@@ -62,7 +72,7 @@ def read_events(path):
             raise ValueError("invalid latency")
         row["gateway_latency_ms"] = latency
         clean.append(row)
-    return clean, len(rows) > LIMIT
+    return clean, limited or len(rows) > LIMIT, ledger, demo
 
 
 def verify_readonly(path):
@@ -83,6 +93,55 @@ def trace_rows(rows, trace):
     )
 
 
+def incident_report(events, demo=False, limited=False):
+    """Self-contained print view with no scripts, requests or argument fields."""
+
+    def field(row, key):
+        return escape(str(row.get(key, "")))
+
+    if (
+        not events
+        or not events[0].get("trace_id")
+        or any(row.get("trace_id") != events[0]["trace_id"] for row in events)
+    ):
+        raise ValueError("A single trace is required")
+    rows = trace_rows(events, events[0]["trace_id"])
+    counts = Counter(row["decision"] for row in rows)
+    summary = f"{len(rows)} events / {counts['DENY']} denied / {counts['REQUIRE_HITL']} require review"
+    timeline = "".join(
+        f"""<tr><td>{field(row, "ts")}<small>{field(row, "event_id")}</small></td>
+        <td>{field(row, "tool_name")}<small>{field(row, "server_id")}</small></td>
+        <td>{field(row, "decision")}<small>{field(row, "rule_id")}</small></td>
+        <td>{field(row, "gateway_latency_ms")}</td></tr>"""
+        for row in rows
+    )
+    scope = "Fictional demonstration" if demo else "Loaded event metadata"
+    if limited:
+        scope += " / Source exceeds the 5,000 row viewer limit"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>MCP Sentinel | Incident review</title><style>
+body{{max-width:920px;margin:3rem auto;padding:0 4%;font:16px/1.5 system-ui;color:#102731;overflow-wrap:anywhere}}
+header{{border-top:5px solid #006754;padding-top:1rem;color:#006754;font-weight:bold}}
+h1{{font-size:2.3rem;margin:.5rem 0}}h2{{margin:2rem 0 .4rem}}
+table{{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.9rem}}
+td,th{{text-align:left;vertical-align:top;padding:.65rem .3rem;border-bottom:1px solid #b0c6ce}}
+tr{{break-inside:avoid}}th:last-child{{width:13%}}small{{display:block;color:#425c66}}
+[contenteditable]{{padding:.7rem;min-height:2rem;border:1px solid #9eb6bd;white-space:pre-wrap}}
+[contenteditable]:focus{{outline:3px solid #006754}}
+@media print{{body{{font-size:10pt;margin:0;padding:0}}.help{{display:none}}h2{{break-after:avoid}}}}
+</style></head><body>
+<header>MCP Sentinel / {scope}</header><h1>Incident review</h1>
+<p>Trace <bdi>{field(rows[0], "trace_id")}</bdi></p><p>{summary}</p>
+<small>Only matching rows in the loaded data are included. This report does not verify completeness or establish a root cause.</small>
+<p class="help">Edit the notes below, then use your browser's Print or Save as PDF. Reloading discards edits.</p>
+<h2>Impact and root cause</h2><div contenteditable="plaintext-only" role="textbox" aria-label="Impact and root cause">Under investigation</div>
+<h2>Remediation and owner</h2><div contenteditable="plaintext-only" role="textbox" aria-label="Remediation and owner">Pending review</div>
+<h2>Timeline</h2><table><thead><tr><th>Time / event</th><th>Tool / server</th><th>Decision / rule</th><th>ms</th></tr></thead>
+<tbody>{timeline}</tbody></table></body></html>"""
+
+
 class Viewer:
     def __init__(self, root):
         import tkinter as tk
@@ -90,6 +149,8 @@ class Viewer:
 
         self.root = root
         self.path = None
+        self.demo = False
+        self.ledger = False
         self.rows = []
         self.filtered = []
         self.limited = False
@@ -133,6 +194,7 @@ class Viewer:
             ("Save selection", self.save),
             ("Refresh", self.reload),
             ("Open file", self.choose),
+            ("Try demo", self.load_demo),
         ]:
             ttk.Button(top, text=label, command=callback).pack(side="right", padx=4)
         self.summary = tk.StringVar(
@@ -256,17 +318,46 @@ class Viewer:
         if name:
             self.load(Path(name))
 
+    def load_demo(self):
+        from sentinel_core.trends import fixture
+
+        self.generation += 1
+        self.demo = True
+        self.path = None
+        self.ledger = False
+        self.limited = False
+        self.rows = []
+        for row in reversed(fixture()["rows"]):
+            row["event_id"] = "demo-" + row["event_id"]
+            if (
+                row["decision"] == "ALLOW"
+                and row["seq"] % 12 == 1
+                and row["tool_name"] == "write"
+            ):
+                row["decision"] = "REQUIRE_HITL"
+            row["rule_id"] = {
+                "ALLOW": "policy_allow",
+                "DENY": "explicit_tool_deny",
+                "REQUIRE_HITL": "tainted_sink_hitl",
+            }[row["decision"]]
+            self.rows.append({k: row[k] for k in COLUMNS})
+        self.verify_button.configure(state="disabled")
+        self.verify_label.set("Fictional data. No ledger is connected.")
+        self.search.set("")
+        self.decision.set("All decisions")
+        self.render()
+
     def reload(self):
-        if self.path:
+        if self.demo and not self.path:
+            self.load_demo()
+        elif self.path:
             self.load(self.path)
         else:
             self.choose()
 
     def load(self, path):
         try:
-            rows, limited = read_events(path)
-            with path.open("rb") as stream:
-                ledger = stream.read(16) == b"SQLite format 3\x00"
+            rows, limited, ledger, demo = _read_events(path)
         except (
             OSError,
             ValueError,
@@ -281,6 +372,7 @@ class Viewer:
                 "Could not read that file. Check the event format, permissions and size."
             )
             return False
+        self.demo = demo
         self.generation += 1
         self.path, self.rows, self.limited = path, rows, limited
         self.ledger = ledger
@@ -348,10 +440,11 @@ class Viewer:
                 text=title
                 + (("  v" if self.desc else "  ^") if self.sort == key else ""),
             )
-        if self.path:
+        if self.path or self.demo:
+            source = "Fictional demo" if self.demo else self.path.name
             self.summary.set(
-                f"{self.path.name}   /   {len(self.filtered):,} of {len(self.rows):,} events"
-                + ("   /   First 5,000 only" if self.limited else "")
+                f"{source}   /   {len(self.filtered):,} of {len(self.rows):,} events"
+                + ("   /   Source truncated at 5,000" if self.limited else "")
             )
             self.info.set(
                 "Read-only   /   Enter opens a trace   /   Saved rows include trace IDs and event metadata"
@@ -418,6 +511,39 @@ class Viewer:
             fg="#69f6c2",
             font=("Segoe UI", 12, "bold"),
         ).pack(anchor="w", padx=18, pady=12)
+        demo, limited = self.demo, self.limited
+
+        def export():
+            from tkinter import filedialog, messagebox
+
+            name = filedialog.asksaveasfilename(
+                parent=window,
+                title="Save printable trace review",
+                defaultextension=".html",
+                confirmoverwrite=False,
+            )
+            if name:
+                try:
+                    with Path(name).open("x", encoding="utf8") as stream:
+                        stream.write(incident_report(events, demo, limited))
+                except OSError:
+                    messagebox.showerror(
+                        "Cannot export",
+                        "Choose a new filename in a writable directory.",
+                        parent=window,
+                    )
+                else:
+                    status.set("Saved. Open the HTML file to add notes and print.")
+
+        status = tk.StringVar(value="Includes server, tool and trace identifiers.")
+        actions = tk.Frame(window, bg="#07171f")
+        actions.pack(side="bottom", fill="x", padx=16, pady=12)
+        ttk.Button(actions, text="Save printable review", command=export).pack(
+            side="left"
+        )
+        tk.Label(actions, textvariable=status, fg="#edf6f5", bg="#07171f").pack(
+            side="left", padx=10
+        )
         scroll = ttk.Scrollbar(window)
         scroll.pack(side="right", fill="y")
         body = tk.Text(
@@ -465,14 +591,28 @@ class Viewer:
         if name:
             try:
                 with Path(name).open("x", encoding="utf8") as stream:
-                    json.dump({"events": self.filtered}, stream)
+                    json.dump(
+                        {
+                            "events": self.filtered,
+                            "demo": self.demo,
+                            "limited": self.limited,
+                        },
+                        stream,
+                    )
             except OSError:
                 self.info.set("Choose an unused filename in a writable folder.")
             else:
                 self.info.set("Saved the filtered events to " + Path(name).name)
 
 
-def main():
+def main(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--demo", action="store_true", help="Use only fictional events")
+    source.add_argument("--open", type=Path, help="Open a ledger or JSON snapshot")
+    args = parser.parse_args(argv)
     try:
         import tkinter as tk
     except ImportError:
@@ -487,7 +627,11 @@ def main():
     path = Path(
         os.environ.get("MCP_SENTINEL_DB") or Path.home() / ".sentinel" / "sentinel.db"
     )
-    if path.is_file():
+    if args.demo:
+        viewer.load_demo()
+    elif args.open:
+        viewer.load(args.open)
+    elif path.is_file():
         viewer.load(path)
     root.mainloop()
 

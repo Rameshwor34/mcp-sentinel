@@ -369,7 +369,38 @@ def site_check(browser, url):
     for i, cmd in enumerate(["pins", "proxy", "lineage", "graph", "audit"]):
         page.locator(f'[data-stage="{i}"]').click()
         assert page.locator("#command").inner_text().startswith("sentinel " + cmd)
+    for mode, expected in [
+        ("desktop", "sentinel-desktop --demo"),
+        ("cli", "sentinel learn"),
+        ("web", "sentinel ui"),
+    ]:
+        button = page.locator(f'[data-launch="{mode}"]')
+        button.press("Enter")
+        assert button.get_attribute("aria-pressed") == "true"
+        assert page.locator("#install").text_content().splitlines()[2:] == [
+            "python -m pip install .",
+            expected,
+        ]
+        assert page.locator(".launch [aria-pressed=true]").count() == 1
     assert not errors, errors
+    page.close()
+
+
+def report_check(browser, root):
+    from cli.desktop import incident_report
+    from sentinel_core.trends import fixture
+
+    report = root / "review.html"
+    row = fixture()["rows"][0]
+    report.write_text(incident_report([row], demo=True), encoding="utf8")
+    page = browser.new_page()
+    page.goto(report.as_uri())
+    page.get_by_label("Impact and root cause").fill("Investigating")
+    page.get_by_label("Remediation and owner").fill("Contact duty team")
+    page.emulate_media(media="print")
+    assert page.locator(".help").is_hidden()
+    assert "Contact duty team" in page.locator("body").inner_text()
+    assert page.pdf(format="A4").startswith(b"%PDF")
     page.close()
 
 
@@ -464,6 +495,7 @@ if __name__ == "__main__":
             browser,
             os.environ.get("SENTINEL_SITE_URL", (ROOT / "site/index.html").as_uri()),
         )
+        report_check(browser, Path(tmp))
         editor_check(browser, Path(tmp))
         trends_check(browser, Path(tmp))
         history_check(browser, Path(tmp))

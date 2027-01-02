@@ -113,3 +113,11 @@ body{font-size:16px}h1{font-size:12.5vw}.hero{padding-top:25px}.brand{font-size:
 @media(max-width:990px){nav{gap:12px;flex-wrap:wrap}.bar{flex-wrap:wrap}header nav{order:3;width:100%;padding-bottom:12px}}
 @media(max-width:720px){.pinPair{grid-template-columns:1fr}.pinSide+.pinSide{border-left:none;border-top:1px solid var(--line)}.pinDecision code{margin-left:0}}
 @media(max-width:480px){header nav{display:grid;grid-template-columns:repeat(3,auto);row-gap:7px}}
+
+.launch{display:grid;grid-template-columns:repeat(3,1fr);max-width:850px;gap:10px;margin:26px 0 14px}
+.launch button{color:var(--ink);background:white;border:1px solid #97acb4;padding:16px;text-align:left;border-radius:10px;line-height:1.5;font-family:inherit;font-size:17px;font-weight:600}
+.launch small{display:block;font-family:inherit;letter-spacing:normal;text-transform:none;font-weight:400;margin-top:5px;font-size:14px}
+.launch button:hover{border-color:var(--green)}
+.launch [aria-pressed=true]{color:#004f42;background:#ddf7ee;border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+#launch-help{max-width:850px;overflow-wrap:anywhere}
+@media(max-width:760px){.launch{grid-template-columns:1fr}.launch button{padding:10px 15px}.launch small{margin-top:2px}}

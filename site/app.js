@@ -53,6 +53,20 @@ if(typeof document!=="undefined"){
   el("scan").onclick=scan;
   el("tool-input").oninput=()=>el("scan-output").textContent="";
   document.querySelectorAll("[data-stage]").forEach(b=>b.onclick=()=>selectStage(b));
+  const installBase=el("install").textContent.split("\n").slice(0,-1);
+  const launches={
+    web:["sentinel ui",el("launch-help").textContent],
+    desktop:["sentinel-desktop --demo","Requires Python with Tk and a graphical desktop. Select an event and press Enter to review its trace or save a printable report. Use Open file for your own ledger."],
+    cli:["sentinel learn","Follow the exercises in your terminal using fictional data. Run sentinel --help to explore other commands."]
+  };
+  const launchButtons=document.querySelectorAll("[data-launch]");
+  launchButtons.forEach(button=>button.onclick=()=>{
+    const [cmd,help]=launches[button.dataset.launch];
+    launchButtons.forEach(option=>option.setAttribute("aria-pressed",String(option===button)));
+    el("install").textContent=[...installBase,cmd].join("\n");
+    el("launch-help").textContent=help;
+    el("copy").textContent="Copy commands";
+  });
   el("copy").onclick=async()=>{
     try{await navigator.clipboard.writeText(el("install").textContent);el("copy").textContent="Copied"}
     catch{window.getSelection().selectAllChildren(el("install"));el("copy").textContent="Use Ctrl/Cmd + C"}

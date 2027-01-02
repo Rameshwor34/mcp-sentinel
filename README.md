@@ -24,6 +24,13 @@ or the first 5,000 snapshot rows (16 MiB file limit). Both interfaces export
 metadata that can include tool, server and trace identifiers. Review before
 sharing. The viewer does not start the gateway.
 
+Try `sentinel-desktop --demo` to explore fictional events without opening
+your ledger. Use `sentinel-desktop --open PATH` to start with a specific file.
+In a trace window, choose **Save printable review** to export an offline HTML
+timeline. Add impact and remediation notes in your browser and print to PDF
+before closing the page. Edits last only until reload. Reports include only
+the matching events loaded in the viewer and omit arguments and results.
+
 Select a decision count to filter the search results. Press Enter on an event
 to inspect its trace across all loaded rows, including decisions hidden by
 filters. Choose **Verify ledger** to check the full SQLite chain in a background
