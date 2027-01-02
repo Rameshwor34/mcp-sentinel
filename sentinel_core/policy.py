@@ -201,3 +201,27 @@ def load_policy(path):
     if not isinstance(data, dict) or "default_allow_tools" not in data:
         raise ValueError("explicit default required")
     return policy_from_mapping(data)
+
+
+class ReloadingPolicy(PolicyEngine):
+    """Use an independent validated policy snapshot for each decision."""
+
+    def __init__(self, path):
+        self.path = path.absolute()
+        super().__init__(load_policy(self.path).config)
+
+    def evaluate_tool_call(self, server_id, tool_name, args, pinned_match=True,
+                           session_tainted=False, taint_sources=None):
+        start = time.perf_counter()
+        try:
+            engine = load_policy(self.path)
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            return PolicyEvaluation(
+                decision=Decision.DENY,
+                rule_id="policy_unavailable",
+                reasons=["Policy file missing or invalid"],
+                risk_class=classify_tool_risk(tool_name),
+                latency_ms=(time.perf_counter() - start) * 1000,
+            )
+        return engine.evaluate_tool_call(server_id, tool_name, args, pinned_match,
+                                         session_tainted, taint_sources)

@@ -487,8 +487,14 @@ def expand(ids):
 def enterprise():
     notes = defaultdict(list)
     doc = "docs/ENTERPRISE_ROADMAP_500.md"
+    titles = {}
     for line, s in enumerate(read(doc).splitlines(), 1):
-        m = re.match(r"^- \[x\] (\d+)\. (.+)", s)
+        if match := re.match(r"^(\d+)\. (.+)", s):
+            ident = int(match[1])
+            if ident != len(titles) + 1 or ident > 500:
+                raise ValueError("Enterprise requirement numbering")
+            titles[ident] = match[2]
+        m = re.match(r"^- (\d+)\. (.+)", s)
         if m:
             notes[int(m[1])].append(dict(path=doc, line=line, description=m[2]))
     rows = []
@@ -513,12 +519,42 @@ def enterprise():
             rows.append(
                 dict(
                     id=ident,
+                    title=titles[ident],
                     source=[path],
                     tests=[f"tests/test_enterprise_{test}.py"],
                     references=notes[ident],
                     evidence="numbered reference" if notes[ident] else "section only",
                 )
             )
+    for ident, sources, name in [
+        (108, ["sentinel_core/policy.py", "cli/main.py"], "test_reload_and_minimize"),
+        (
+            182,
+            [
+                "sentinel_core/audit.py",
+                "sentinel_core/http_gateway.py",
+                "sentinel_core/gateway.py",
+            ],
+            "test_reload_and_minimize",
+        ),
+        (224, [".github/workflows/ci.yml", "cli/main.py"], "test_asr_gate"),
+        (
+            241,
+            ["cli/main.py", "sentinel_core/gateway.py", "sentinel_core/supervisor.py"],
+            "test_child_environment",
+        ),
+    ]:
+        row = rows[ident - 1]
+        row["source"].extend(sources)
+        test = "tests/test_gateway_controls.py"
+        row["tests"].append(test)
+        line = next(
+            i
+            for i, s in enumerate(read(test).splitlines(), 1)
+            if s.startswith(f"def {name}(")
+        )
+        row["case"] = dict(path=test, line=line, test=name)
+        row["evidence"] = "named test"
     return rows
 
 

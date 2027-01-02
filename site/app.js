@@ -58,7 +58,57 @@ if(typeof document!=="undefined"){
     catch{window.getSelection().selectAllChildren(el("install"));el("copy").textContent="Use Ctrl/Cmd + C"}
     setTimeout(()=>el("copy").textContent="Copy commands",2400);
   };
-  selectStage(document.querySelector(location.hash==="#graph"?"#graph":"[data-stage]"));
+  selectStage(document.querySelector(location.hash==="#graph"?'[data-stage="3"]':"[data-stage]"));
   render();
 }
 if(typeof module!=="undefined")module.exports={evaluateOrder};
+
+function network(plan){
+  const locations={
+    "mcp:market_news":[159,33,"Market news"],
+    "mcp:email_ingest":[391,33,"Email ingest"],
+    "agent:quant_alpha":[275,138,"QuantAI agent"],
+    "mcp:portfolio_db":[95,247,"Portfolio"],
+    "cred:broker_oauth":[275,247,"Broker token"],
+    "data:prod_secrets":[455,247,"Secrets"],
+    "tool:submit_order":[184,350,"Submit order"]
+  };
+  const svg=el("network"), row=plan.choices[Number(el("budget").value)];
+  function shape(tag,attrs,text){
+    const element=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for(const [key,value] of Object.entries(attrs))element.setAttribute(key,value);
+    if(text)element.textContent=text;
+    svg.append(element);
+  }
+  svg.replaceChildren();
+  el("edges").replaceChildren();
+  el("interventions").replaceChildren();
+  el("limit").textContent=row.budget.toFixed(1);
+  el("score").textContent=row.score.toFixed(4);
+  el("paths").textContent=row.routes+" of "+plan.choices[0].routes+" paths remain. Utility cost is "+row.cost.toFixed(1)+".";
+  for(const [a,b,verb] of plan.edges){
+    const [x,y]=locations[a], [u,v]=locations[b];
+    const cut=row.cuts.some(([source,target])=>source===a&&target===b);
+    const color=cut?"#ff9d82":"#60dcb1";
+    shape("path",{d:"M"+x+" "+(y+23)+" C"+x+" "+(y+61)+" "+u+" "+(v-61)+" "+u+" "+(v-27),stroke:color,fill:"none","stroke-width":3,"stroke-dasharray":cut?"6 5":"none"});
+    shape("path",{d:"M"+(u-6)+" "+(v-33)+"l6 10 6-10Z",fill:color});
+    const li=document.createElement("li");
+    li.textContent=plan.nodes[a]+" "+verb.toLowerCase().replaceAll("_"," ")+" "+plan.nodes[b]+(cut?" (proposed cut)":"");
+    el("edges").append(li);
+    if(cut){
+      const item=document.createElement("li");
+      item.textContent="Restrict "+locations[a][2]+" → "+locations[b][2];
+      el("interventions").append(item);
+    }
+  }
+  if(!row.cuts.length)el("interventions").textContent="No proposed cuts.";
+  for(const [x,y,name] of Object.values(locations)){
+    const center=name==="QuantAI agent";
+    shape("rect",{x:x-81,y:y-23,rx:10,width:162,height:46,fill:center?"#69f6c2":"#12313e",stroke:center?"#69f6c2":"#507787"});
+    shape("text",{x,y:y+6,"text-anchor":"middle",fill:center?"#07171f":"#fff","font-weight":600,"font-size":18},name);
+  }
+}
+if(typeof document!=="undefined"){
+  el("budget").oninput=()=>network(sentinelExample);
+  network(sentinelExample);
+}

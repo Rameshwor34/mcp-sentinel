@@ -6,11 +6,6 @@ tabs.forEach(btn => btn.addEventListener("click", () => {
   document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
 }));
 
-document.getElementById("themeBtn").addEventListener("click", () => {
-  const root = document.documentElement;
-  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-});
-
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 }

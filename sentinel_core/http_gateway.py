@@ -195,8 +195,9 @@ def run_http_gateway(
     port: int = 8430,
     signing_secret: Optional[str] = None,
     audience: Optional[str] = None,
+    metadata_only: bool = False,
 ) -> None:
-    processor = SentinelGatewayProcessor(server_id=server_id)
+    processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only)
     verifier = (
         OAuth2ResourceVerifier(signing_secret, audience or f"mcp://{server_id}")
         if signing_secret

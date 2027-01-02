@@ -48,7 +48,8 @@ for(const [key,label] of Object.entries(columns)){
  box.onchange=()=>{settings.hidden=[...by("columns").querySelectorAll("input:not(:checked)")].map(x=>x.value);remember();drawHeader();drawRows()}
 }
 function prefs(){
- root.dataset.theme=settings.theme||"dark";
+ root.dataset.theme=["dark","light","contrast"].includes(settings.theme)?settings.theme:"dark";
+ by("themeBtn").value=root.dataset.theme;
  document.body.classList.toggle("dense",settings.density==="dense");
  by("density").value=settings.density||"normal";
  by("startView").value=settings.startView||"overview";
@@ -68,7 +69,7 @@ function prefs(){
 for(const key of ["density","spacing","width","language","startView"])by(key).onchange=()=>{
  settings[key]=by(key).value;remember();prefs()
 };
-by("themeBtn").addEventListener("click",()=>{settings.theme=root.dataset.theme;remember()});
+by("themeBtn").onchange=()=>{settings.theme=root.dataset.theme=by("themeBtn").value;remember()};
 const emptyFilter=()=>({from:"",to:"",tool:""});
 let filter=emptyFilter();
 function setFilter(v){

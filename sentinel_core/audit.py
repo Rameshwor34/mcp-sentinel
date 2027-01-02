@@ -33,7 +33,8 @@ def compute_event_hash(payload: Dict[str, Any], prev_hash: str) -> str:
 class AuditLedger:
     """Append-only SQLite audit log where every event commits to the previous hash."""
 
-    def __init__(self, db_path: Optional[Path | str] = None) -> None:
+    def __init__(self, db_path: Optional[Path | str] = None, *, metadata_only: bool = False) -> None:
+        self.metadata_only = metadata_only
         self.db_path = Path(db_path) if db_path else default_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
@@ -105,6 +106,10 @@ class AuditLedger:
         }
 
     def append(self, event: SecurityEvent) -> SecurityEvent:
+        if self.metadata_only:
+            # Minimize before computing the chain, including dynamic reason text.
+            from dataclasses import replace
+            event = replace(event, args_redacted={}, reasons=[], session_taint=["tainted"] if event.session_taint else [])
         with self._connect() as conn:
             # Serialize head selection and insertion across gateway processes.
             conn.execute("BEGIN IMMEDIATE")

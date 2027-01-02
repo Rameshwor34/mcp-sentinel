@@ -19,6 +19,6 @@ jobs:
       - name: Run unit & security invariant tests
         run: python -m pytest -v
       - name: Run reproducible RedTeam evaluation harness
-        run: python -m cli.main eval --fail-under-f1 0.85
+        run: python -m cli.main eval --fail-under-f1 0.85 --fail-over-asr 0
       - name: Run Graph RBCO prototype check
         run: python -m cli.main graph

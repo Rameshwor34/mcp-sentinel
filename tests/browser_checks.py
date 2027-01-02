@@ -238,9 +238,21 @@ def dashboard_check(browser, root):
             assert page.locator("#density").input_value() == "normal"
             assert page.locator("#rows tr").count() > 0
             page.locator("#live").click()
-            page.locator("#themeBtn").click()
+            page.locator("#themeBtn").select_option("light")
             page.locator('main[aria-busy="false"]').wait_for()
             assert page.locator("html").get_attribute("data-theme") == "light"
+            page.locator("#themeBtn").select_option("contrast")
+            page.reload()
+            page.locator('main[aria-busy="false"]').wait_for()
+            assert page.locator("#themeBtn").input_value() == "contrast"
+            assert (
+                page.locator("body").evaluate(
+                    "el => getComputedStyle(el).backgroundColor"
+                )
+                == "rgb(0, 0, 0)"
+            )
+            page.locator("#themeBtn").select_option("dark")
+            assert page.locator("html").get_attribute("data-theme") == "dark"
             page.route(
                 "**/api/events?*",
                 lambda route: route.fulfill(json={"events": "bad-response"}),
@@ -292,6 +304,12 @@ def site_check(browser, url):
     assert "No matching" in page.locator("#scan-output").inner_text()
     page.locator("#sample").click()
     assert "UNICODE" in page.locator("#scan-output").inner_text()
+    page.locator("#budget").press("Home")
+    assert page.locator("#score").inner_text() == "2.2547"
+    assert page.locator("#edges li").count() == 7
+    page.locator("#budget").press("End")
+    assert page.locator("#score").inner_text() == "0.0000"
+    assert page.locator("#interventions li").count() == 2
     for i, cmd in enumerate(["pins", "proxy", "lineage", "graph", "audit"]):
         page.locator(f'[data-stage="{i}"]').click()
         assert page.locator("#command").inner_text().startswith("sentinel " + cmd)

@@ -47,11 +47,14 @@ class SentinelGatewayProcessor:
         enable_ai_guard: bool = True,
         canary_registry: Optional[CanaryToolRegistry] = None,
         loop_breaker: Optional[SpendAndLoopBreaker] = None,
+        metadata_only: bool = False,
     ) -> None:
         self.server_id = server_id
         self.agent_id = agent_id
         self.trace_id = f"tr_{uuid.uuid4().hex[:12]}"
-        self.audit = audit or AuditLedger()
+        if metadata_only and audit is not None and not audit.metadata_only:
+            raise ValueError("metadata-only ledger required")
+        self.audit = audit or AuditLedger(metadata_only=metadata_only)
         self.pin_store = pin_store or ManifestPinStore()
         self.policy = policy or PolicyEngine()
         self.auto_pin_new = auto_pin_new
@@ -419,15 +422,16 @@ class SentinelGatewayProcessor:
 
 
 def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host", *,
-                    policy: Optional[PolicyEngine] = None) -> int:
+                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False) -> int:
     """Spawn an upstream MCP server over stdio and proxy JSON-RPC traffic through Sentinel Gateway."""
     if not upstream_cmd:
         sys.stderr.write("[mcp-sentinel] ERROR: No upstream MCP command provided after '--'.\n")
         return 2
 
-    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy)
+    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy, metadata_only=metadata_only)
     proc = subprocess.Popen(
         upstream_cmd,
+        env=child_env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=sys.stderr,

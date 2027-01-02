@@ -36,3 +36,9 @@ def test_policy_playground():
             session_tainted=tainted,
         )
         assert observed == [result.rule_id, titles[result.decision.value]]
+
+
+def test_reference_graph():
+    from tools.site_model import render
+
+    assert (ROOT / "site" / "example.js").read_text(encoding="utf8") == render()

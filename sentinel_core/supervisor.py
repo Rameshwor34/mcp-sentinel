@@ -62,7 +62,18 @@ def watch(stream, side, events, maximum):
         events.put((side + "-closed", bool(buf)))
 
 
-def run(server, agent, command, settings, report, control=None, *, policy=None):
+def run(
+    server,
+    agent,
+    command,
+    settings,
+    report,
+    control=None,
+    *,
+    policy=None,
+    child_env=None,
+    metadata_only=False,
+):
     start = time.monotonic()
 
     def ms():
@@ -109,6 +120,7 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
     def spawn():
         proc = subprocess.Popen(
             command,
+            env=child_env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -122,7 +134,7 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
     if not check["executable"] or not check["cwd"]:
         return 2
     processor = SentinelGatewayProcessor(
-        server_id=server, agent_id=agent, policy=policy
+        server_id=server, agent_id=agent, policy=policy, metadata_only=metadata_only
     )
     scheduler = Scheduler(settings)
     frame = settings.get("frame_bytes", 1048576)

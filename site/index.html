@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://rameshwor34.github.io/mcp-sentinel/">
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
+<script defer src="example.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -57,12 +58,27 @@
 <button data-stage="0" aria-pressed="true">01 &nbsp; Pin the manifest</button>
 <button data-stage="1" aria-pressed="false">02 &nbsp; Enforce policy</button>
 <button data-stage="2" aria-pressed="false">03 &nbsp; Trace untrusted data</button>
-<button data-stage="3" aria-pressed="false" id="graph">04 &nbsp; Plan risk controls</button>
+<button data-stage="3" aria-pressed="false">04 &nbsp; Plan risk controls</button>
 <button data-stage="4" aria-pressed="false">05 &nbsp; Verify the audit log</button>
 </div><article aria-live="polite"><div class="tag" id="stage"></div><h3 id="topic"></h3><p id="explain"></p><code id="command"></code></article></div>
 </section></div>
+<section id="graph" class="wrap">
+<div class="tag">03 / Risk planning</div><h2>Where would you intervene?</h2>
+<p>Use the fictional QuantAI network to compare controls. A larger budget allows more disruption to workflows. The planner estimates which connections to restrict.</p>
+<div class="network">
+<div><div class="eyeline"><strong>QuantAI</strong><span>Dashed lines show proposed cuts</span></div>
+<svg id="network" viewBox="0 0 550 386" role="img" aria-label="Two external sources feed an agent that can access a portfolio, broker credentials and secrets."></svg>
+<details><summary>Read the connections</summary><ul id="edges"></ul></details></div>
+<div class="tuning"><label for="budget">Utility budget <output for="budget" id="limit"></output></label>
+<input id="budget" type="range" min="0" max="4" step="1" value="2">
+<div class="ticks"><span>0</span><span>1</span><span>2</span></div>
+<div aria-live="polite"><div class="tag">Modeled exposure</div><strong id="score"></strong>
+<p id="paths"></p><ul id="interventions"></ul></div>
+<small>Model score, not a probability</small></div></div>
+<p>These estimates come from Sentinel’s local RBCO example. A score of zero means no modeled paths remain in this example. Actual risk depends on the inventory and assumptions.</p>
+</section>
 <section class="wrap" id="start">
-<div class="tag">03 / Quickstart</div><h2>Run on your machine.</h2>
+<div class="tag">04 / Quickstart</div><h2>Run on your machine.</h2>
 <p>Start with Git and Python 3.12 in a fresh virtual environment. The core runs without paid services or API keys.</p>
 <div class="terminal"><div class="eyeline"><span>Terminal</span><button id="copy">Copy commands</button></div>
 <pre><code id="install">git clone https://github.com/Rameshwor34/mcp-sentinel.git

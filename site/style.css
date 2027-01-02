@@ -75,3 +75,17 @@ body{font-size:16px}h1{font-size:12.5vw}.hero{padding-top:25px}.brand{font-size:
 }
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}button,.button{transition:background .2s,color .2s}}
 #start details{margin-bottom:24px}
+
+.network{display:grid;grid-template-columns:1.6fr 1fr;border-radius:16px;overflow:hidden;border:1px solid var(--line)}
+.network>div{min-width:0;padding:clamp(18px,3vw,40px)}
+.network>div:first-child{background:var(--night);color:white}
+.network .eyeline{font-size:14px;flex-wrap:wrap;color:#bfd4da}
+.network details{border-color:#385763;padding:13px;font-size:15px;margin-top:0}
+#network{display:block;width:100%;margin:1rem 0}
+.tuning{background:#f3f7f7}
+.tuning small{font-size:10px;letter-spacing:.7px}
+#score{font:600 clamp(38px,4vw,58px) var(--mono);letter-spacing:-.05em}
+.network ul{padding-left:1rem}
+#interventions{font-weight:600;color:var(--green)}
+#start{border-top:1px solid var(--line)}
+@media(max-width:800px){.network{grid-template-columns:1fr}}

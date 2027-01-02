@@ -92,11 +92,27 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
 
 def _cmd_proxy(args: argparse.Namespace) -> int:
+    import os
+    child_env = None
+    if args.clean_env:
+        names = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"}
+        child_env = {k:v for k,v in os.environ.items() if k in names}
+        for name in args.pass_env:
+            if not name or name not in os.environ:
+                print("Required child variable missing", file=sys.stderr)
+                return 2
+            child_env[name] = os.environ[name]
+    elif args.pass_env:
+        print("--pass-env requires --clean-env", file=sys.stderr)
+        return 2
+    if args.reload_policy and not args.policy_file:
+        print("--reload-policy requires --policy-file", file=sys.stderr)
+        return 2
     policy = None
     if args.policy_file:
-        from sentinel_core.policy import load_policy
+        from sentinel_core.policy import load_policy, ReloadingPolicy
         try:
-            policy = load_policy(args.policy_file)
+            policy = ReloadingPolicy(args.policy_file) if args.reload_policy else load_policy(args.policy_file)
         except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
             print(f"Invalid proxy policy ({type(exc).__name__})", file=sys.stderr)
             return 2
@@ -112,7 +128,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         try:
             settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
             with args.lifecycle.open("x", encoding="utf8") as report:
-                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy)
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy,child_env=child_env,metadata_only=args.metadata_only)
         except (OSError,TypeError,ValueError,AttributeError) as err:
             print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
             return 2
@@ -122,6 +138,8 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     return run_stdio_proxy(
         server_id=args.server_id,
         upstream_cmd=upstream,
+        child_env=child_env,
+        metadata_only=args.metadata_only,
         policy=policy,
         agent_id=args.agent_id,
     )
@@ -186,6 +204,14 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             print("\nBaseline Comparison:")
             for name, bm in res["baselines"].items():
                 print(f"  - {name:22s}: F1={bm['f1']:.4f}  ASR={bm['attack_success_rate']:.4f}  FPR={bm['false_positive_rate']:.4f}")
+    if args.fail_over_asr is not None:
+        if not 0 <= args.fail_over_asr <= 1 or not res["attacks"]:
+            print("ASR gate requires a threshold in [0,1] and at least one attack", file=sys.stderr)
+            return 2
+        rate = res["confusion_matrix"]["fn"] / res["attacks"]
+        if rate > args.fail_over_asr:
+            print(f"FAIL: ASR {rate} exceeds {args.fail_over_asr}", file=sys.stderr)
+            return 1
     if args.fail_under_f1 is not None and res["metrics"]["f1"] < args.fail_under_f1:
         print(f"FAIL: F1 {res['metrics']['f1']:.4f} < threshold {args.fail_under_f1:.4f}", file=sys.stderr)
         return 1
@@ -200,6 +226,7 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
         port=args.port,
         signing_secret=args.signing_secret,
         audience=args.audience,
+        metadata_only=args.metadata_only,
     )
     return 0
 
@@ -416,6 +443,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
+    sp_proxy.add_argument("--reload-policy", action="store_true", help="Validate file on every tool policy evaluation")
+    sp_proxy.add_argument("--clean-env", action="store_true", help="Pass only basic system variables to the child")
+    sp_proxy.add_argument("--pass-env", action="append", default=[], metavar="NAME", help="Also pass this named variable with --clean-env")
+    sp_proxy.add_argument("--metadata-only", action="store_true", help="Omit arguments and free text from the event ledger")
     sp_proxy.add_argument("--policy-file", type=Path, help="Load a validated PolicyConfig JSON before launch")
     sp_proxy.add_argument("--wrapper-version", choices=["1"], help=argparse.SUPPRESS)
     sp_proxy.add_argument("--preflight",action="store_true",help="check launcher without executing it")
@@ -449,6 +480,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_eval.add_argument("--json", action="store_true")
     sp_eval.add_argument("--compare-baselines", action="store_true")
     sp_eval.add_argument("--fail-under-f1", type=float, default=None)
+    sp_eval.add_argument("--fail-over-asr", type=float, help="Maximum allowed attack success rate (0 to 1)")
     sp_eval.set_defaults(func=_cmd_eval)
 
     sp_http = sub.add_parser("http-proxy", help="Run remote Streamable HTTP MCP security gateway")
@@ -458,6 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_http.add_argument("--port", type=int, default=8430)
     sp_http.add_argument("--signing-secret", default=None, help="Enable OAuth 2.1 HS256 verification")
     sp_http.add_argument("--audience", default=None, help="Expected RFC 8707 audience URI")
+    sp_http.add_argument("--metadata-only", action="store_true", help="Omit arguments and free text from the event ledger")
     sp_http.set_defaults(func=_cmd_http_proxy)
 
     sp_gov = sub.add_parser("gov", help="Export governance evidence & compliance mapping bundle")

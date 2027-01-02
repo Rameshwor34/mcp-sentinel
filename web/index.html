@@ -97,7 +97,11 @@
       <button data-tab="gov">Governance</button>
     </nav>
     <div style="display:flex;gap:8px;align-items:center;">
-      <button class="btn" id="themeBtn">Light / Dark</button>
+      <select class="btn" id="themeBtn" aria-label="Color theme">
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+        <option value="contrast">High contrast</option>
+      </select>
       <button class="btn" id="refreshBtn">Refresh Live</button>
     </div>
   </header>
