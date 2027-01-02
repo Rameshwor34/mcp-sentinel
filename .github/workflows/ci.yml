@@ -16,6 +16,8 @@ jobs:
           python-version: "3.12"
       - name: Install pytest
         run: python -m pip install --upgrade pip pytest
+      - name: Check tracked MCP configs and manifests
+        run: python -m cli.main repo-check
       - name: Run unit & security invariant tests
         run: python -m pytest -v
       - name: Run reproducible RedTeam evaluation harness

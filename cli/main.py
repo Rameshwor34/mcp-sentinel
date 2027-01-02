@@ -621,6 +621,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
 
+    from cli import repo_check
+    repo_check.register(sub)
     from cli.offline import register
     register(sub)
     from cli.migrate import register as register_migration

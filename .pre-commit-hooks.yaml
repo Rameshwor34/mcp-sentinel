@@ -1,0 +1,6 @@
+- id: sentinel-mcp
+  name: Check staged MCP configs and manifests
+  entry: sentinel repo-check --staged
+  language: python
+  pass_filenames: false
+  always_run: true

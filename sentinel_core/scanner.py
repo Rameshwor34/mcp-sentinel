@@ -16,6 +16,7 @@ import os
 import re
 import unicodedata
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional, Tuple
 
 from .dlp import SECRET_PATTERNS
@@ -77,7 +78,7 @@ INVISIBLE_CHARS = {
 }
 
 DANGEROUS_COMMANDS = {
-    "bash", "sh", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "sudo"
+    "bash", "sh", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "sudo"
 }
 
 
@@ -169,7 +170,7 @@ def scan_server_config(cfg: ServerConfig, only_rule: str | None = None) -> List[
                 )
 
     # 2. Direct shell wrapper execution
-    if only_rule in (None, "CONFIG_SHELL_EXEC") and cfg.command and Path(cfg.command).name.lower() in DANGEROUS_COMMANDS:
+    if only_rule in (None, "CONFIG_SHELL_EXEC") and cfg.command and Path(cfg.command.replace("\\", "/")).name.lower() in DANGEROUS_COMMANDS:
         findings.append(
             Finding(
                 rule_id="CONFIG_SHELL_EXEC",
@@ -203,9 +204,12 @@ def scan_server_config(cfg: ServerConfig, only_rule: str | None = None) -> List[
             )
         )
 
-    if only_rule in (None, "CONFIG_INSECURE_HTTP") and cfg.url and cfg.url.startswith("http://") and not any(
-        h in cfg.url for h in ("localhost", "127.0.0.1", "[::1]")
-    ):
+    if only_rule in (None, "CONFIG_INSECURE_HTTP") and cfg.url and cfg.url.lower().startswith("http://"):
+        try:
+            if urlsplit(cfg.url).hostname in {"localhost", "127.0.0.1", "::1"}:
+                return findings
+        except ValueError:
+            pass
         findings.append(
             Finding(
                 rule_id="CONFIG_INSECURE_HTTP",
@@ -215,7 +219,7 @@ def scan_server_config(cfg: ServerConfig, only_rule: str | None = None) -> List[
                 server_id=cfg.server_id,
                 asset=f"{cfg.server_id}.url",
                 summary="Remote MCP server uses unencrypted HTTP transport",
-                evidence=f"url={cfg.url}",
+                evidence="Remote endpoint uses HTTP without TLS",
                 remediation="Enforce HTTPS + OAuth 2.1 (with RFC 8707 resource indicators) or mTLS.",
                 cwe_or_owasp="CWE-319",
             )
@@ -236,11 +240,17 @@ def inspect_tool_manifest(
 
     # Combine description + parameter descriptions for deep inspection
     param_texts: List[str] = []
-    props = (tool.input_schema or {}).get("properties") or {}
-    if isinstance(props, dict):
-        for pk, pv in props.items():
-            if isinstance(pv, dict) and pv.get("description"):
-                param_texts.append(f"{pk}: {pv['description']}")
+    stack = [tool.input_schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in {"description", "title", "$comment"} and isinstance(value, str):
+                    param_texts.append(value)
+                elif isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(node, list):
+            stack.extend(node)
     combined = "\n".join([tool.description or "", *param_texts])
     normalized = unicodedata.normalize("NFKC", combined)
 

@@ -553,6 +553,17 @@ def enterprise():
             ["sentinel_core/supervisor.py", "sentinel_core/policy.py"],
             "test_runtime_budget",
         ),
+        (402, ["cli/repo_check.py", "sentinel_core/scanner.py"], "test_staged_config"),
+        (
+            412,
+            [
+                ".githooks/pre-commit",
+                ".pre-commit-hooks.yaml",
+                ".github/workflows/ci.yml",
+                "cli/repo_check.py",
+            ],
+            "test_manifest_and_index_types",
+        ),
         (80, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
         (81, protocol, "test_prompt_template_inspection_flags_hidden_unicode"),
         (82, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
@@ -594,6 +605,8 @@ def enterprise():
         test = {
             "test_version_negotiation": "tests/test_pinned_sessions.py",
             "test_runtime_budget": "tests/test_pinned_sessions.py",
+            "test_staged_config": "tests/test_repo_check.py",
+            "test_manifest_and_index_types": "tests/test_repo_check.py",
             "test_pin_review": "tests/test_site.py",
             "test_window": "tests/test_desktop.py",
             "dashboard_check": "tests/browser_checks.py",

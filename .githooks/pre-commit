@@ -1,0 +1,2 @@
+#!/bin/sh
+exec sentinel repo-check --staged

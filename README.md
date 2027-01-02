@@ -96,6 +96,30 @@ sentinel ui --token-file ~/.sentinel-ui-token
 
 Use `sentinel` as the browser username and the file contents as the password. SDK clients can send the same token as a bearer credential. Limit file access to your account. The protected mode requires loopback, checks every GET including health probes, and reads the file again on each request. Replace the token atomically to revoke earlier credentials. Close the browser session to clear cached HTTP credentials. This mode provides one shared identity without user roles or SSO.
 
+## Check MCP files before committing
+
+Run `sentinel repo-check --staged` in a Git checkout to inspect the versions
+of MCP files staged for commit. Run `sentinel repo-check` to check the entire
+index, as this repository does in CI. Neither command starts configured tools.
+Reports contain repository paths and rule IDs. Exit codes are 0 for a clean
+scan, 1 for findings and 2 when Git is unavailable. Check the file count
+because a scan of zero matching files also returns 0.
+
+Recognized config names are `.mcp.json`, `mcp.json`, `mcp_config.json` and
+`claude_desktop_config.json`. Save a tools list under `mcp-tools.json` or
+`mcp-manifest.json` with an array at `tools` or `result.tools`. Files must be
+regular UTF-8 JSON blobs up to 2 MiB. Checks include duplicate fields, known
+secret patterns, raw shell launchers, insecure remote HTTP, direct unpinned
+npx packages, duplicate tool names and suspicious manifest text. These
+heuristics cannot establish the safety of a package or verify its provenance.
+
+The optional Git hook in [`.githooks/pre-commit`](.githooks/pre-commit)
+requires the installed `sentinel` executable on PATH. Use
+`git config --local core.hooksPath .githooks` in this checkout if you have
+no existing hooks. With an existing hook, add `sentinel repo-check --staged`
+to it and propagate failure. For the pre-commit framework the hook ID is
+`sentinel-mcp`. Pin the repository revision to a reviewed commit.
+
 ## Roadmap evidence
 
 From a source checkout, run `python tools/roadmap.py` for an index summary or
