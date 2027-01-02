@@ -15,7 +15,7 @@ import hmac
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -115,6 +115,8 @@ class OAuth2ResourceVerifier:
         except Exception:
             return AuthResult(False, "invalid_jwt_encoding")
 
+        if not isinstance(header, dict) or not isinstance(payload, dict):
+            return AuthResult(False, "invalid_jwt_structure")
         if header.get("alg") != "HS256":
             return AuthResult(False, "unsupported_alg")
 
@@ -124,7 +126,11 @@ class OAuth2ResourceVerifier:
             return AuthResult(False, "invalid_signature")
 
         ts = int(now if now is not None else time.time())
-        exp = int(payload.get("exp", 0))
+        if not isinstance(payload.get("sub"), str) or not payload["sub"].strip():
+            return AuthResult(False, "invalid_subject")
+        if type(payload.get("exp")) is not int or any(type(payload.get(k, 0)) is not int for k in ("nbf", "iat")):
+            return AuthResult(False, "invalid_token_dates")
+        exp = payload["exp"]
         if ts > exp + self.clock_skew_sec:
             return AuthResult(False, "token_expired")
 

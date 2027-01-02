@@ -53,6 +53,16 @@ The stdio switches also apply with `--lifecycle`. Run `python -m cli.main eval -
 
 See the [500 enterprise requirements](docs/ENTERPRISE_ROADMAP_500.md#numbered-requirements) and [600 offline proposals](docs/ZERO_COST_IDEAS_600.md). Use `python tools/roadmap.py --roadmap enterprise --item 182` to inspect individual evidence. A named workflow test may cover only part of a proposal.
 
+### Authenticate an HTTPS upstream
+
+```sh
+sentinel http-proxy --server-id notes --upstream https://notes.example/mcp --ca-bundle ca.pem --client-cert client.pem --client-key client.key --tls13-only --metadata-only --policy-file strict.json --reload-policy
+```
+
+Supply your own PEM files. Restrict the unencrypted client key file to the gateway account. The CA bundle replaces the default trust roots for this upstream. Redirects and compressed messages are rejected. The JSON proxy limits each request and response to 2 MiB. It does not implement resumable streaming.
+
+These TLS options apply only to the upstream. Keep the HTTP listener on loopback. To verify incoming bearer tokens, set `--signing-secret-file` to a protected UTF-8 file with one high-entropy HS256 secret (32 to 4,096 bytes) and `--audience` to the expected resource identifier. The secret is loaded at startup. Without a signing secret, the listener accepts anonymous requests. With verification enabled, each subject has its own trace, call budget and taint state for the lifetime of this process. Manifest pins remain shared for the server. At 1,024 distinct subjects, the gateway rejects new subjects instead of discarding history. Unauthenticated traffic uses a single identity. This is single-process state, with no cross-replica synchronization.
+
 ### Restrict local dashboard access
 
 `sentinel ui` uses loopback by default and permits anonymous access. Keep it off shared networks. For one local operator, generate a token once in a private directory outside the repository, then launch with the same file each time.

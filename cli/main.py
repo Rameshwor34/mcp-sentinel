@@ -91,6 +91,15 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 1 if (args.fail_on_high and (s["critical"] > 0 or s["high"] > 0)) else 0
 
 
+def _proxy_policy(args):
+    from sentinel_core.policy import load_policy, ReloadingPolicy
+    if args.reload_policy and not args.policy_file:
+        raise ValueError("--reload-policy requires --policy-file")
+    if args.policy_file:
+        return ReloadingPolicy(args.policy_file) if args.reload_policy else load_policy(args.policy_file)
+    return None
+
+
 def _cmd_proxy(args: argparse.Namespace) -> int:
     import os
     child_env = None
@@ -105,17 +114,11 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     elif args.pass_env:
         print("--pass-env requires --clean-env", file=sys.stderr)
         return 2
-    if args.reload_policy and not args.policy_file:
-        print("--reload-policy requires --policy-file", file=sys.stderr)
+    try:
+        policy = _proxy_policy(args)
+    except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
+        print(f"Invalid proxy policy ({type(exc).__name__})", file=sys.stderr)
         return 2
-    policy = None
-    if args.policy_file:
-        from sentinel_core.policy import load_policy, ReloadingPolicy
-        try:
-            policy = ReloadingPolicy(args.policy_file) if args.reload_policy else load_policy(args.policy_file)
-        except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
-            print(f"Invalid proxy policy ({type(exc).__name__})", file=sys.stderr)
-            return 2
     upstream = list(args.upstream)
     if upstream and upstream[0] == "--":
         upstream = upstream[1:]
@@ -219,12 +222,30 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
 
 def _cmd_http_proxy(args: argparse.Namespace) -> int:
+    from sentinel_core.http_gateway import upstream_context
+    try:
+        secret = args.signing_secret
+        if args.signing_secret_file is not None:
+            with args.signing_secret_file.open("rb") as stream:
+                raw = stream.read(4100)
+            secret = raw.removesuffix(b"\n").removesuffix(b"\r").decode("utf8")
+            if not 32 <= len(secret.encode("utf8")) <= 4096 or "\n" in secret or "\r" in secret:
+                raise ValueError("Expected one signing secret")
+        if secret is not None and not secret.strip():
+            raise ValueError("Empty signing secret")
+        context = upstream_context(args.upstream, args.ca_bundle, args.client_cert, args.client_key, args.tls13_only)
+        policy = _proxy_policy(args)
+    except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
+        print(f"Invalid upstream TLS, URL, signing secret or policy configuration ({type(exc).__name__})", file=sys.stderr)
+        return 2
     run_http_gateway(
+        tls_context=context,
+        policy=policy,
         server_id=args.server_id,
         upstream_url=args.upstream,
         host=args.host,
         port=args.port,
-        signing_secret=args.signing_secret,
+        signing_secret=secret,
         audience=args.audience,
         metadata_only=args.metadata_only,
     )
@@ -492,9 +513,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp_http.add_argument("--upstream", required=True, help="Upstream HTTP MCP endpoint URL")
     sp_http.add_argument("--host", default="127.0.0.1")
     sp_http.add_argument("--port", type=int, default=8430)
-    sp_http.add_argument("--signing-secret", default=None, help="Enable OAuth 2.1 HS256 verification")
+    secrets = sp_http.add_mutually_exclusive_group()
+    secrets.add_argument("--signing-secret", help="Enable bearer verification (prefer --signing-secret-file)")
+    secrets.add_argument("--signing-secret-file", type=Path, help="Read HS256 verification secret from a protected file")
     sp_http.add_argument("--audience", default=None, help="Expected RFC 8707 audience URI")
     sp_http.add_argument("--metadata-only", action="store_true", help="Omit arguments and free text from the event ledger")
+    sp_http.add_argument("--ca-bundle", type=Path, help="Trust this PEM bundle for the upstream HTTPS connection")
+    sp_http.add_argument("--client-cert", type=Path, help="Upstream mTLS certificate chain (PEM)")
+    sp_http.add_argument("--client-key", type=Path, help="Upstream mTLS private key file")
+    sp_http.add_argument("--tls13-only", action="store_true", help="Require TLS 1.3 to the upstream")
+    sp_http.add_argument("--policy-file", type=Path, help="Load validated policy JSON before launch")
+    sp_http.add_argument("--reload-policy", action="store_true", help="Validate file on each tool policy evaluation")
     sp_http.set_defaults(func=_cmd_http_proxy)
 
     sp_gov = sub.add_parser("gov", help="Export governance evidence & compliance mapping bundle")

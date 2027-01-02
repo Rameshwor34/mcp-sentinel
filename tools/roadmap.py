@@ -527,6 +527,16 @@ def enterprise():
                 )
             )
     for ident, sources, name in [
+        (9, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
+        (65, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
+        (97, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
+        (89, ["sentinel_core/http_gateway.py"], "test_frame_boundaries"),
+        (87, ["sentinel_core/http_gateway.py"], "test_frame_boundaries"),
+        (
+            314,
+            ["sentinel_core/http_gateway.py", "sentinel_core/auth.py"],
+            "test_subjects",
+        ),
         (23, ["cli/main.py", "sentinel_core/server.py"], "test_operator_auth"),
         (468, ["web/workspace.js", "web/workspace.css"], "dashboard_check"),
         (473, ["web/workspace.js"], "dashboard_check"),
@@ -553,6 +563,9 @@ def enterprise():
         test = {
             "dashboard_check": "tests/browser_checks.py",
             "test_operator_auth": "tests/test_ui_auth.py",
+            "test_upstream_tls": "tests/test_http_isolation.py",
+            "test_frame_boundaries": "tests/test_http_isolation.py",
+            "test_subjects": "tests/test_http_isolation.py",
         }.get(name, "tests/test_gateway_controls.py")
         row["tests"].append(test)
         line = next(

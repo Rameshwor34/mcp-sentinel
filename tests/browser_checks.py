@@ -258,6 +258,7 @@ def dashboard_check(browser, root):
             assert page.locator("#density").input_value() == "normal"
             assert page.locator("#rows tr").count() > 0
             page.locator("#live").click()
+            page.locator('main[aria-busy="false"]').wait_for()
             page.locator("#themeBtn").select_option("light")
             page.locator('main[aria-busy="false"]').wait_for()
             assert page.locator("html").get_attribute("data-theme") == "light"

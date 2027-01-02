@@ -76,7 +76,11 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self._apply_security_headers()
         self.end_headers()
-        self.wfile.write(raw)
+        try:
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # The tab may have navigated away while a report was being built.
+            self.close_connection = True
 
     def do_GET(self) -> None:  # noqa: N802
         token_file = getattr(self.server, "token_file", None)

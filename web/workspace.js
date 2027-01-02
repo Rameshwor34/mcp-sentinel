@@ -242,7 +242,7 @@ function normalize(list){
 }
 function showSource(){
  by("source").textContent=snapshot?"Local event snapshot · other panels frozen":paused?"Live feed paused":"Live workspace";
- by("pause").disabled=snapshot;by("refreshBtn").disabled=snapshot;
+ by("pause").disabled=snapshot;by("refreshBtn").disabled=snapshot||refreshing;
  const seen=new Set(current.map(e=>e.event_id));
  const buffered=(pending||[]).filter(e=>!seen.has(e.event_id)).length;
  by("pause").textContent=paused?"Resume ("+count(buffered)+" new)":"Pause updates"
@@ -408,12 +408,22 @@ async function update(panel,fn){
    by("fresh-"+panel).textContent="Unavailable · Check the local server and response format. Refresh to retry."
  }finally{showHealth()}
 }
+let refreshing=false,refreshQueued=false;
 async function refreshAll(){
  if(snapshot)return;
+ if(refreshing){refreshQueued=true;return}
+ refreshing=true;
+ by("refreshBtn").disabled=true;
  by("main").setAttribute("aria-busy","true");
+ try{
  await Promise.all([["overview",loadOverview],["graph",loadGraph],["intel",loadIntel],["inspector",loadEvents],
                     ["eval",loadEval],["gov",loadGov]].map(([key,fn])=>update(key,fn)));
- by("main").setAttribute("aria-busy","false");
+ }finally{
+   refreshing=false;
+   by("refreshBtn").disabled=snapshot;
+   by("main").setAttribute("aria-busy","false");
+ }
+ if(refreshQueued){refreshQueued=false;return refreshAll()}
  announce("Refresh complete. Last update times are shown on each panel.")
 }
 by("refreshBtn").onclick=refreshAll;
@@ -423,6 +433,6 @@ async function start(){
  const startTab=[...tabs].find(btn=>btn.dataset.tab===settings.startView);
  if(startTab)startTab.click();
  await refreshAll();
- setInterval(()=>{if(!snapshot&&!document.hidden)update("inspector",loadEvents)},10000)
+ setInterval(()=>{if(!snapshot&&!refreshing&&!document.hidden)update("inspector",loadEvents)},10000)
 }
 start()

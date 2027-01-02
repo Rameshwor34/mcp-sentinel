@@ -11,18 +11,50 @@ Enforces:
 
 from __future__ import annotations
 
+from copy import copy
 import json
-import urllib.error
+import ssl
+import threading
+import uuid
 import urllib.request
+from urllib.parse import urlsplit
 from http import HTTPStatus
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, Optional
 
 from .auth import OAuth2ResourceVerifier, build_rfc9728_metadata
 from .enterprise_audit_compliance import issue_signed_receipt
-from .enterprise_protocol import sanitize_error_message, validate_jsonrpc_frame
+from .enterprise_protocol import build_custom_ca_context, validate_jsonrpc_frame
 from .gateway import SentinelGatewayProcessor
 from .ratelimit import KillSwitch, TokenBucketLimiter
+
+
+class FixedUpstream(urllib.request.HTTPRedirectHandler):
+    """Do not present client certificates or forward tool arguments on redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def upstream_context(url, ca_bundle=None, client_cert=None, client_key=None, tls13_only=False):
+    target = urlsplit(url)
+    if target.scheme not in {"http", "https"} or not target.hostname or target.username is not None:
+        raise ValueError("Expected HTTP(S) endpoint without credentials")
+    if target.scheme != "https":
+        if ca_bundle or client_cert or client_key or tls13_only:
+            raise ValueError("TLS settings require an HTTPS endpoint")
+        return None
+    if bool(client_cert) != bool(client_key):
+        raise ValueError("Provide both certificate and key")
+    context = build_custom_ca_context(ca_bundle) if ca_bundle else ssl.create_default_context()
+    if tls13_only:
+        if not ssl.HAS_TLSv1_3:
+            raise ValueError("TLS 1.3 unavailable")
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+    if client_cert:
+        context.load_cert_chain(client_cert, client_key, password=lambda: b"")
+    return context
 
 
 def make_http_gateway_handler(
@@ -35,10 +67,35 @@ def make_http_gateway_handler(
     upstream_sender: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
     max_frame_bytes: int = 2_097_152,
     receipt_secret: Optional[bytes] = None,
+    max_agents: int = 1024,
+    tls_context: Optional[ssl.SSLContext] = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request handler class wired to the given security components."""
     rl = limiter or TokenBucketLimiter(rate_per_sec=20.0, burst=40)
     ks = kill_switch or KillSwitch()
+
+    # Share upstream manifest caches and ledger. Keep authenticated state per
+    # verified subject, without evicting an agent's taint on capacity pressure.
+    state_lock = threading.Lock()
+    agents: dict[str, SentinelGatewayProcessor] = {}
+
+    def for_agent(subject: str):
+        if verifier is None:
+            return processor
+        with state_lock:
+            if subject not in agents:
+                if len(agents) >= max_agents:
+                    return None
+                session = copy(processor)
+                session.agent_id = subject
+                session.trace_id = "tr_" + uuid.uuid4().hex[:12]
+                session.taint_sources = list(processor.taint_sources)
+                agents[subject] = session
+            return agents[subject]
+
+    if tls_context is not None and urlsplit(upstream_url).scheme != "https":
+        raise ValueError("TLS settings require HTTPS")
+    opener = urllib.request.build_opener(FixedUpstream(), urllib.request.HTTPSHandler(context=tls_context))
 
     def _default_send(payload: Dict[str, Any]) -> Dict[str, Any]:
         req = urllib.request.Request(
@@ -47,8 +104,13 @@ def make_http_gateway_handler(
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        with opener.open(req, timeout=15) as resp:
+            if resp.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise ValueError("unsupported compression")
+            raw = resp.read(max_frame_bytes + 1)
+            if len(raw) > max_frame_bytes:
+                raise ValueError("response too large")
+            return json.loads(raw.decode("utf-8"))
 
     send_fn = upstream_sender or _default_send
 
@@ -93,7 +155,7 @@ def make_http_gateway_handler(
         def do_POST(self) -> None:  # noqa: N802
             agent_id = processor.agent_id
             # 1. Kill switch check (fail closed)
-            if ks.is_halted(server_id, agent_id):
+            if ks.is_halted(server_id):
                 self._send_json(
                     {"jsonrpc": "2.0", "id": None, "error": {"code": -32003, "message": "[MCP Sentinel] Emergency kill switch active"}},
                     status=HTTPStatus.SERVICE_UNAVAILABLE,
@@ -103,7 +165,7 @@ def make_http_gateway_handler(
             # 2. OAuth 2.1 + RFC 8707 Bearer token verification (when configured)
             if verifier is not None:
                 auth_hdr = self.headers.get("Authorization", "")
-                if not auth_hdr:
+                if len(self.headers.get_all("Authorization", [])) != 1 or not auth_hdr.lower().startswith("bearer "):
                     self._send_json(
                         {"error": "missing_bearer_token"},
                         status=HTTPStatus.UNAUTHORIZED,
@@ -116,10 +178,18 @@ def make_http_gateway_handler(
                         status=HTTPStatus.FORBIDDEN,
                     )
                     return
-                if res.claims:
-                    agent_id = res.claims.sub
-                    processor.agent_id = agent_id
+                if not res.claims or not res.claims.sub.strip():
+                    self._send_json({"error": "missing_subject"}, status=403)
+                    return
+                agent_id = res.claims.sub
 
+            if ks.is_halted(server_id, agent_id):
+                self._send_json({"error": "emergency_halt"}, status=503)
+                return
+            session = for_agent(agent_id)
+            if session is None:
+                self._send_json({"error": "agent_capacity"}, status=503)
+                return
             # 3. Rate limit check
             allowed, retry_after = rl.allow(f"{agent_id}:{server_id}")
             if not allowed:
@@ -131,6 +201,11 @@ def make_http_gateway_handler(
 
             # 4. Parse & inspect JSON-RPC request
             try:
+                if len(self.headers.get_all("Content-Length", [])) != 1 or "Transfer-Encoding" in self.headers:
+                    raise ValueError("invalid body framing")
+                if self.headers.get("Content-Encoding","identity").lower() != "identity":
+                    self._send_json({"error":"unsupported_content_encoding"},status=415)
+                    return
                 length = int(self.headers.get("Content-Length", "0"))
                 if length < 0:
                     raise ValueError("negative body length")
@@ -142,6 +217,8 @@ def make_http_gateway_handler(
                     return
                 raw = self.rfile.read(length)
                 self._body_read = True
+                if len(raw) != length:
+                    raise ValueError("incomplete request")
                 msg = json.loads(raw.decode("utf-8"))
                 frame_ok, frame_reason = validate_jsonrpc_frame(raw, msg, max_bytes=max_frame_bytes)
                 if not frame_ok:
@@ -154,7 +231,14 @@ def make_http_gateway_handler(
                 self._send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status=400)
                 return
 
-            fwd, err = processor.process_client_message(msg)
+            if msg.get("method") == "tools/call":
+                params = msg.get("params")
+                if (not isinstance(params, dict) or not isinstance(params.get("name"), str)
+                        or not params["name"].strip() or not isinstance(params.get("arguments", {}), dict)):
+                    self._send_json({"jsonrpc":"2.0","id":msg.get("id"),"error":{"code":-32602,"message":"Invalid tool parameters"}},status=400)
+                    return
+            with state_lock:
+                fwd, err = session.process_client_message(msg)
             if err is not None:
                 extra = (
                     {"X-MCP-Sentinel-Receipt": issue_signed_receipt(str(msg.get("id", "none")), "DENY", receipt_secret)["signature"]}
@@ -167,14 +251,17 @@ def make_http_gateway_handler(
             # 5. Forward to upstream & inspect response
             try:
                 upstream_resp = send_fn(fwd or msg)
-            except urllib.error.URLError as exc:
+                if not isinstance(upstream_resp, dict):
+                    raise ValueError("expected response object")
+            except (ValueError, OSError, RecursionError, HTTPException):
                 self._send_json(
-                    {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": f"Upstream error: {sanitize_error_message(str(exc))}"}},
+                    {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": "Invalid or unavailable upstream response"}},
                     status=HTTPStatus.BAD_GATEWAY,
                 )
                 return
 
-            safe_resp = processor.process_server_message(upstream_resp)
+            with state_lock:
+                safe_resp = session.process_server_message(upstream_resp)
             extra = (
                 {"X-MCP-Sentinel-Receipt": issue_signed_receipt(str(msg.get("id", "none")), "ALLOW", receipt_secret)["signature"]}
                 if receipt_secret
@@ -196,16 +283,18 @@ def run_http_gateway(
     signing_secret: Optional[str] = None,
     audience: Optional[str] = None,
     metadata_only: bool = False,
+    tls_context: Optional[ssl.SSLContext] = None,
+    policy=None,
 ) -> None:
-    processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only)
+    processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only, policy=policy)
     verifier = (
         OAuth2ResourceVerifier(signing_secret, audience or f"mcp://{server_id}")
         if signing_secret
         else None
     )
-    handler = make_http_gateway_handler(server_id, upstream_url, processor, verifier=verifier)
+    handler = make_http_gateway_handler(server_id, upstream_url, processor, verifier=verifier, tls_context=tls_context)
     httpd = ThreadingHTTPServer((host, port), handler)
-    print(f"MCP Sentinel HTTP Gateway for '{server_id}' listening at http://{host}:{port} -> {upstream_url}")
+    print(f"MCP Sentinel HTTP Gateway for '{server_id}' listening at http://{host}:{port}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

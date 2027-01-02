@@ -1,0 +1,291 @@
+import json
+from pathlib import Path
+import shutil
+import ssl
+import subprocess
+
+import pytest
+from cli.main import main
+from sentinel_core.http_gateway import upstream_context
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from contextlib import contextmanager
+
+from sentinel_core.audit import AuditLedger
+from sentinel_core.auth import OAuth2ResourceVerifier, mint_hs256_token
+from sentinel_core.gateway import SentinelGatewayProcessor
+from sentinel_core.http_gateway import make_http_gateway_handler
+from sentinel_core.ratelimit import KillSwitch
+
+
+@contextmanager
+def serve(handler, context=None):
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        if context:
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server.server_address
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def post(address, tool, headers, arguments=None):
+    conn = HTTPConnection(*address, timeout=5)
+    try:
+        request = dict(
+            jsonrpc="2.0",
+            id=1,
+            method="tools/call",
+            params=dict(name=tool, arguments={} if arguments is None else arguments),
+        )
+        conn.request("POST", "/", json.dumps(request), headers)
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        conn.close()
+
+
+def test_subjects(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    gateway = SentinelGatewayProcessor("desk", metadata_only=True)
+    ks = KillSwitch()
+    secret = "local-fixture"
+    audience = "mcp://desk"
+
+    def auth(subject):
+        return {
+            "Authorization": "Bearer "
+            + mint_hs256_token(secret, sub=subject, aud=audience)
+        }
+
+    sync = threading.Barrier(2)
+
+    def send(msg):
+        name = msg["params"]["name"]
+        if name.startswith("parallel"):
+            sync.wait(timeout=3)
+        return dict(
+            jsonrpc="2.0",
+            id=1,
+            result=dict(
+                content=[dict(text="system override" if name == "flag" else "ok")]
+            ),
+        )
+
+    handler = make_http_gateway_handler(
+        "desk",
+        "unused",
+        gateway,
+        verifier=OAuth2ResourceVerifier(secret, audience),
+        kill_switch=ks,
+        upstream_sender=send,
+        max_agents=2,
+    )
+    with serve(handler) as address:
+        ks.halt("alice")
+        assert post(address, "read", auth("alice"))[0] == 503
+        assert post(address, "read", auth("bob"))[0] == 200
+        assert post(address, "read", auth(""))[0] == 403
+        ks.resume("alice")
+        assert post(address, "flag", auth("alice"))[0] == 200
+        assert post(address, "submit_order", auth("bob"))[0] == 200
+        status, body = post(address, "submit_order", auth("alice"))
+        assert status == 403 and body["error"]["data"]["rule_id"] == "tainted_sink_hitl"
+        assert post(address, "read", auth("charlie"))[0] == 503
+        assert post(address, "submit_order", auth("alice"))[0] == 403
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [
+                pool.submit(post, address, "parallel_" + who, auth(who))
+                for who in ("alice", "bob")
+            ]
+            assert [job.result()[0] for job in jobs] == [200, 200]
+        assert gateway.agent_id == "claude-host" and not gateway.session_tainted
+        ledger = AuditLedger()
+        rows = ledger.list_events()
+        traces = {r["agent_id"]: r["trace_id"] for r in rows}
+        assert set(traces) == {"alice", "bob"} and len(set(traces.values())) == 2
+        assert all(
+            r["trace_id"] == traces[r["agent_id"]] and not r["args_redacted"]
+            for r in rows
+        )
+        assert all(r["tool_name"] == "parallel_" + r["agent_id"] for r in rows[:2])
+        assert ledger.verify_chain().valid
+
+
+def test_frame_boundaries(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    class Local(BaseHTTPRequestHandler):
+        def do_POST(self):
+            name = json.loads(self.rfile.read(int(self.headers["Content-Length"])))[
+                "params"
+            ]["name"]
+            self.send_response(200)
+            if name == "compressed":
+                self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            self.wfile.write(
+                b" " * (512 if name == "large" else 0)
+                + b'{"jsonrpc":"2.0","id":1,"result":{}}'
+            )
+
+    with serve(Local) as upstream:
+        handler = make_http_gateway_handler(
+            "local",
+            f"http://127.0.0.1:{upstream[1]}/",
+            SentinelGatewayProcessor("local"),
+            max_frame_bytes=512,
+        )
+        with serve(handler) as address:
+            assert post(address, "read", {}, ["invalid"])[0] == 400
+            assert post(address, "read", {"Content-Encoding": "gzip"})[0] == 415
+            for name in ["large", "compressed"]:
+                status, result = post(address, name, {})
+                assert status == 502
+                assert "127.0.0.1" not in str(result)
+            assert post(address, "read", {})[0] == 200
+
+
+def test_upstream_tls(tmp_path, monkeypatch):
+    openssl = shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
+    if not Path(openssl).is_file() or not ssl.HAS_TLSv1_3:
+        pytest.skip("requires local OpenSSL command and TLS 1.3")
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    conf = tmp_path / "openssl.cnf"
+    conf.write_text("[req]\ndistinguished_name=dn\n[dn]\n")
+    monkeypatch.setenv("OPENSSL_CONF", str(conf))
+
+    def create(*opts):
+        subprocess.run([openssl, *opts], cwd=tmp_path, check=True, timeout=15)
+
+    for role in ("root", "server", "client"):
+        args = [
+            "req",
+            "-new",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+            "-keyout",
+            role + ".key",
+            "-subj",
+            "/CN=" + role,
+        ]
+        if role == "root":
+            create(
+                *args,
+                "-x509",
+                "-days",
+                "1",
+                "-addext",
+                "basicConstraints=critical,CA:TRUE",
+                "-out",
+                "root.pem",
+            )
+        else:
+            create(*args, "-out", role + ".csr")
+            ext = tmp_path / (role + ".ext")
+            ext.write_text(
+                "basicConstraints=CA:FALSE\nextendedKeyUsage="
+                + role
+                + "Auth\nsubjectAltName=IP:127.0.0.1\n"
+            )
+            create(
+                "x509",
+                "-req",
+                "-days",
+                "1",
+                "-in",
+                role + ".csr",
+                "-CA",
+                "root.pem",
+                "-CAkey",
+                "root.key",
+                "-CAcreateserial",
+                "-extfile",
+                ext.name,
+                "-out",
+                role + ".pem",
+            )
+
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(tmp_path / "server.pem", tmp_path / "server.key")
+    server.load_verify_locations(tmp_path / "root.pem")
+    server.verify_mode = ssl.CERT_REQUIRED
+    seen = []
+
+    class Local(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append(
+                (self.connection.version(), self.connection.getpeercert()["subject"])
+            )
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"jsonrpc":"2.0","id":1,"result":{}}')
+
+    with serve(Local, server) as endpoint:
+        url = f"https://127.0.0.1:{endpoint[1]}/"
+
+        def via(context):
+            with serve(
+                make_http_gateway_handler(
+                    "desk", url, SentinelGatewayProcessor("desk"), tls_context=context
+                )
+            ) as address:
+                return post(address, "read", {})[0]
+
+        root = tmp_path / "root.pem"
+        cert, key = tmp_path / "client.pem", tmp_path / "client.key"
+        assert via(upstream_context(url, root)) == 502
+        assert via(upstream_context(url, None, cert, key)) == 502
+        assert via(upstream_context(url, root, cert, key, True)) == 200
+        assert (
+            len(seen) == 1 and seen[0][0] == "TLSv1.3" and "client" in str(seen[0][1])
+        )
+
+
+def test_bad_http_options():
+    cmd = ["http-proxy", "--server-id", "local", "--upstream"]
+    for opts in [
+        ["http://localhost", "--tls13-only"],
+        ["https://localhost", "--client-cert", "missing.pem"],
+        ["http://localhost", "--reload-policy"],
+        ["file:///test"],
+    ]:
+        assert main(cmd + opts) == 2
+
+
+def test_secret_file(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "secret"
+    args = [
+        "http-proxy",
+        "--server-id",
+        "desk",
+        "--upstream",
+        "http://localhost",
+        "--signing-secret-file",
+        str(path),
+    ]
+    seen = []
+    monkeypatch.setattr(
+        "cli.main.run_http_gateway", lambda **kw: seen.append(kw["signing_secret"])
+    )
+    assert main(args) == 2
+    for value in [b"", b" " * 32, b"a" * 4097, b"one\ntwo" * 12, b"short"]:
+        path.write_bytes(value)
+        assert main(args) == 2
+    assert not seen
+    path.write_bytes(b"local-secret-fixture" * 2 + b"\r\n")
+    assert main(args) == 0 and seen == ["local-secret-fixture" * 2]
+    output = capsys.readouterr()
+    assert "local-secret-fixture" not in output.out + output.err
