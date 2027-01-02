@@ -112,6 +112,7 @@ class ApprovalQueue:
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS approval_reviews (approval_id TEXT PRIMARY KEY, metadata TEXT NOT NULL)")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS approvals (
@@ -159,6 +160,7 @@ class ApprovalQueue:
                 """
                 UPDATE approvals SET status=?, decided_by=?, decided_at=?
                 WHERE approval_id=? AND status='PENDING'
+                AND NOT EXISTS (SELECT 1 FROM approval_reviews WHERE approval_reviews.approval_id=approvals.approval_id)
                 """,
                 (norm, decided_by, utc_now_iso(), approval_id),
             )

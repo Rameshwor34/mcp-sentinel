@@ -13,6 +13,9 @@ from sentinel_core.eval_harness import compare_runs
 from sentinel_core import scan_review
 from sentinel_core import export_mask
 from sentinel_core import lineage
+from sentinel_core import incidents
+from sentinel_core import reviewer
+from sentinel_core.governance import ApprovalQueue
 
 
 def load(path):
@@ -21,6 +24,28 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "reviews":
+        if args.training:
+            if args.change or args.policy:
+                raise ValueError("initialize training separately")
+            return reviewer.training(args.db)
+        if not args.db.is_file() or (args.change and args.out):
+            raise ValueError("select existing queue and export separately")
+        return reviewer.board(ApprovalQueue(args.db),load(args.policy) if args.policy else None,
+                              load(args.change) if args.change else None,args.one)
+    if args.action == "incidents":
+        if args.change and (args.postmortem or args.out):
+            raise ValueError("export reports separately from edits")
+        report = incidents.board(args.db, exercise=args.exercise,
+                                 change=load(args.change) if args.change else None,
+                                 rows=load(args.alerts)["rows"] if args.alerts else (),
+                                 since=args.since, search=args.search, archived=args.archived)
+        if args.postmortem:
+            key, dest = args.postmortem
+            document = incidents.markdown(report,key)
+            with Path(dest).open("x",encoding="utf8") as stream:
+                stream.write(document)
+        return report
     if args.action == "lineage":
         if args.example:
             return lineage.example()
@@ -137,6 +162,21 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    reviews = command("reviews","Triage and review requests in a local approval database")
+    reviews.add_argument("db",type=Path)
+    reviews.add_argument("--training",action="store_true",help="create a new fictional queue")
+    reviews.add_argument("--policy",type=Path)
+    reviews.add_argument("--change",type=Path,help="apply a reviewed local JSON action")
+    reviews.add_argument("--one",action="store_true")
+    cases = command("incidents","Manage local incident records and shift handoffs")
+    cases.add_argument("db",type=Path)
+    cases.add_argument("--exercise",action="store_true")
+    cases.add_argument("--change",type=Path,help="apply one JSON action")
+    cases.add_argument("--alerts",type=Path,help="investigate report for creating an incident")
+    cases.add_argument("--since",help="ISO timestamp for shift handoff")
+    cases.add_argument("--archived",action="store_true")
+    cases.add_argument("--search",default="")
+    cases.add_argument("--postmortem",nargs=2,metavar=("ID","NEW_MARKDOWN"))
     flow = command("lineage","Trace sensitivity categories in a local field transfer history")
     flow.add_argument("file",type=Path,nargs="?")
     flow.add_argument("--example",action="store_true")

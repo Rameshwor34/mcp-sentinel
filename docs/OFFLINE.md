@@ -141,3 +141,51 @@ python -m cli.main lineage flow.json --previous history.json
 ```
 
 Each event inherits the union of parent labels plus its own labels, except categories explicitly released with a reason. The report records observed durations, loops, missing references, destinations and label origins. Exit 1 means an expected label set differed. Exit 2 includes incomplete ancestry. A focus query bounds parent traversal. A label filter narrows displayed events. Evidence contains only selected identifiers and links. Use non-sensitive IDs. These files describe a supplied history or synthetic scenario. They do not infer individual field transitions from ordinary gateway logs.
+
+## Approval review
+
+Items 241â€“260 use the local approval queue. Practice with a dedicated new database.
+
+```powershell
+python -m cli.main reviews training.db --training
+python -m cli.main reviews training.db --one --policy checks.json
+python -m cli.main reviews training.db --policy checks.json --change action.json
+```
+
+Example checks.json
+
+```json
+{"version":"local-v1","abandoned_seconds":3600,"tools":{"transfer":{"priority":4,"ttl_seconds":600,"checklist":["Verify scope"]}}}
+```
+
+Use one action per invocation, always supplying the ID and latest version from the report. For example, `{"id":"apr_example","version":0,"actor":"amy","action":"claim"}`. Use the same policy file throughout a review. Previously claimed queue items require the reviews command. Legacy decisions continue to work on unclaimed requests.
+
+| Action | Extra fields or effect |
+|---|---|
+| claim | Start a review and capture the checklist |
+| draft | decision APPROVED or DENIED plus note or preset |
+| undo | Discard an unsent draft |
+| clarify | note with missing context, blocks submission |
+| pause | until as ISO timestamp with offset |
+| resume | note required for early resume |
+| handoff | to and note, clears draft |
+| refresh | Capture updated policy and discard draft |
+| submit | checked array with checklist texts for approvals |
+
+This records decisions locally. It does not execute a tool or authenticate reviewer names. Treat the policy, action files and database as trusted local inputs. Restrict their filesystem permissions. Receipt timing splits first claim from subsequent elapsed review time, including pauses. Similarity uses the available redacted arguments, so masked differences may be invisible.
+
+## Incident response
+
+Items 421â€“440 use a local SQLite case database. Use `--exercise` consistently for simulations. The exercise namespace is separate from live records. Start from the rows of an investigate report.
+
+```powershell
+python -m cli.main incidents cases.db --exercise --alerts audit.json --change create.json
+python -m cli.main incidents cases.db --exercise --change next.json
+python -m cli.main incidents cases.db --exercise --since 2026-01-01T00:00:00Z
+python -m cli.main incidents cases.db --exercise --archived --search demo
+python -m cli.main incidents cases.db --exercise --postmortem CASE_ID review.md
+```
+
+For create.json use `{"action":"create","owner":"team","actor":"sam","title":"Demo","events":["EVENT_ID"]}`. Local defaults assign critical for confirmed_loss true, high for a denial or three or more traces, medium for more than two affected names, otherwise low. Check those defaults against local practice.
+
+Other actions include id, version and actor. Use `{"id":"CASE_ID","version":1,"actor":"sam","action":"advance","to":"investigating"}` to start. The subsequent stages are contained, recovered and closed. Actions title, owner, note and factor take text. Link takes other with a related case ID. Task takes text and kind (containment, recovery or followup). Followups require due as YYYY-MM-DD. Complete takes the exact task text. Containment and recovery each require completed criteria. All tasks must be done before closure. Closed cases stay searchable.
