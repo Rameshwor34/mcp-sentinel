@@ -19,6 +19,8 @@ COPY --chown=10001:10001 eval ./eval
 COPY --chown=10001:10001 sdks ./sdks
 COPY --chown=10001:10001 docs/openapi.json docs/OFFLINE.md docs/ZERO_COST_IDEAS_600.md docs/LEARNING.md ./docs/
 
+COPY --chown=10001:10001 docs/enterprise/ENTERPRISE_DR_RUNBOOK.md docs/enterprise/HELM.md ./docs/enterprise/
+
 RUN pip install --no-cache-dir -e .
 
 USER 10001:10001

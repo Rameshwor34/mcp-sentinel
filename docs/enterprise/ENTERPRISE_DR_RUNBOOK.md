@@ -17,7 +17,7 @@
 
 ## 4. Air-Gapped Offline Deployment Steps
 1. Mirror container image into internal registry (`registry.internal.corp/security/mcp-sentinel`).
-2. Verify image SHA-256 digest and update `deploy/helm/mcp-sentinel/values-airgap.yaml`.
+2. Set `image.repository` and the verified `image.digest` in `deploy/helm/mcp-sentinel/values-airgap.yaml`. See the [chart guide](HELM.md) for storage and network prerequisites.
 3. Install chart with default-deny egress `NetworkPolicy` enabled:
    `helm upgrade --install mcp-sentinel deploy/helm/mcp-sentinel -f deploy/helm/mcp-sentinel/values-airgap.yaml`
 4. Confirm zero outbound traffic outside explicitly allowlisted internal endpoints.

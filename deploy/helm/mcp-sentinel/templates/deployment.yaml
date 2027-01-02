@@ -1,25 +1,40 @@
+{{- if and .Values.persistence.existingClaim (or .Values.autoscaling.enabled (ne (int .Values.replicaCount) 1)) }}
+{{- fail "A SQLite claim requires one replica and autoscaling disabled" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: mcp-sentinel
+  name: {{ include "sentinel.name" . }}
   labels:
-    app.kubernetes.io/name: mcp-sentinel
+    {{- include "sentinel.selector" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  {{- if .Values.persistence.existingClaim }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
-      app.kubernetes.io/name: mcp-sentinel
+      {{- include "sentinel.selector" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: mcp-sentinel
+        {{- include "sentinel.selector" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: sentinel
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "sentinel.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
-            - containerPort: {{ .Values.service.port }}
+            - containerPort: 8420
               name: http
           env:
             - name: MCP_SENTINEL_DB
@@ -28,15 +43,26 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /readyz
               port: http
             initialDelaySeconds: 3
-            periodSeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 10
           volumeMounts:
             - name: data
               mountPath: /data
       volumes:
         - name: data
+          {{- if .Values.persistence.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | quote }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}

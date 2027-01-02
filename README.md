@@ -198,7 +198,7 @@ These counts describe traceability. Run `python -m pytest` to check behavior.
 | **Sentinel Gateway (HTTP + OAuth 2.1)** | `sentinel_core/http_gateway.py` + `auth.py` + `ratelimit.py` | ✅ Live | Remote Streamable HTTP gateway enforcing **OAuth 2.1 + mandatory RFC 8707 audience binding**, RFC 9728 metadata discovery, token-bucket rate limiting & emergency kill switches. |
 | **Behavioral Drift Monitor** | `sentinel_core/behavioral.py` | ✅ Live | Online Welford z-score fingerprinting over payload size, Shannon entropy, and error rates to detect silent server-side rug pulls even with identical manifests. |
 | **Sentinel Governance & HITL** | `sentinel_core/governance.py` | ✅ Live | SQLite HITL approval queue, readiness mappings (NIST AI RMF, OWASP LLM Top 10, SOC 2, ISO 27001, EU AI Act) & JSON/Markdown evidence report exporter. |
-| **Kubernetes Helm Chart** | `deploy/helm/mcp-sentinel/` | ✅ Live | Non-root, read-only rootfs Deployment with default-deny egress NetworkPolicy. |
+| **Kubernetes Helm Chart** | [Deployment guide](docs/enterprise/HELM.md) | Render-tested | Non-root UI pods, default-deny network policy and optional single-writer SQLite storage. |
 | **RBCO Policy Compiler** | `sentinel_core/policy_compiler.py` | ✅ Live | Compiles optimal graph intervention cuts directly into executable OPA/Rego bundles (`sentinel compile-rbco`). |
 | **SSRF / Egress Guard** | `sentinel_core/egress.py` | ✅ Live | Blocks cloud metadata (`169.254.169.254`), private/loopback IPs, and disallowed domains in `tools/call` arguments. |
 | **Policy Simulation Replay** | `sentinel_core/replay.py` | ✅ Live | Replays recorded audit events through candidate policies to surface exact decision diffs before rollout (`sentinel replay`). |

@@ -4,6 +4,8 @@ image:
   repository: ghcr.io/rameshwor34/mcp-sentinel
   tag: "0.1.0"
   pullPolicy: IfNotPresent
+  requireDigest: false
+  digest: ""
 
 service:
   type: ClusterIP
@@ -28,3 +30,16 @@ resources:
 networkPolicy:
   enabled: true
   denyAllEgressByDefault: true
+  ingress: []
+  egress: []
+
+autoscaling:
+  enabled: true
+  maxReplicas: 20
+
+disruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+persistence:
+  existingClaim: ""

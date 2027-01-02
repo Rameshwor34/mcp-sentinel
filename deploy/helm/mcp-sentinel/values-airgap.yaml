@@ -3,7 +3,8 @@ replicaCount: 3
 
 image:
   repository: registry.internal.corp/security/mcp-sentinel
-  tag: "0.1.0@sha256:REPLACE_WITH_VERIFIED_DIGEST"
+  requireDigest: true
+  digest: ""
   pullPolicy: IfNotPresent
 
 networkPolicy:

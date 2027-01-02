@@ -1,9 +1,11 @@
+{{- if .Values.disruptionBudget.enabled }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ .Release.Name }}-mcp-sentinel
+  name: {{ include "sentinel.name" . }}
 spec:
-  minAvailable: 1
+  minAvailable: {{ .Values.disruptionBudget.minAvailable }}
   selector:
     matchLabels:
-      app: mcp-sentinel
+      {{- include "sentinel.selector" . | nindent 6 }}
+{{- end }}
