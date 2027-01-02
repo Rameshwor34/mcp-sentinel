@@ -70,11 +70,16 @@ def dashboard_check(browser, root):
         patch.object(governance, "scan_local_clients", fake_scan),
         ThreadingHTTPServer(("127.0.0.1", 0), BrowserHandler) as http,
     ):
+        http.token_file = root / "test-token"
+        http.token_file.write_text("b" * 42)
         thread = Thread(target=http.serve_forever, daemon=True)
         http.daemon_threads = False
         thread.start()
         try:
-            page = browser.new_page(viewport={"width": 1360, "height": 900})
+            page = browser.new_page(
+                viewport={"width": 1360, "height": 900},
+                http_credentials={"username": "sentinel", "password": "b" * 42},
+            )
             page.set_default_timeout(6000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -88,6 +93,21 @@ def dashboard_check(browser, root):
             assert all(
                 "Updated" in s
                 for s in page.locator(".panelTools span").all_text_contents()
+            )
+            assert page.locator("#serviceWarning").is_hidden()
+            page.locator("#tourStart").click()
+            assert page.locator("#tourBack").is_disabled()
+            page.locator("#tourNext").click()
+            page.locator("#tourBack").click()
+            for key in ["overview", "intel", "inspector", "graph", "eval", "gov"]:
+                assert (
+                    page.locator("nav button.active").get_attribute("data-tab") == key
+                )
+                page.locator("#tourNext").click()
+            assert page.locator("#tour").is_hidden()
+            assert (
+                page.locator("nav button.active").get_attribute("data-tab")
+                == "overview"
             )
             page.locator(".skip").focus()
             page.keyboard.press("Enter")
@@ -261,6 +281,28 @@ def dashboard_check(browser, root):
             page.locator("#fresh-inspector").filter(has_text="Unavailable").wait_for(
                 state="attached"
             )
+            assert "Execution Inspector" in page.locator("#serviceWarning").inner_text()
+            page.unroute("**/api/events?*")
+            page.route(
+                "**/api/overview",
+                lambda r: r.fulfill(
+                    json={
+                        "audit_intact": False,
+                        "scan_summary": {"total_servers": 0},
+                        "pins_count": 0,
+                        "servers": [],
+                    }
+                ),
+            )
+            page.locator("#refreshBtn").click()
+            page.locator("#serviceWarning").filter(
+                has_text="verification failed"
+            ).wait_for()
+            page.locator('main[aria-busy="false"]').wait_for()
+            assert "Unavailable" not in page.locator("#serviceWarning").inner_text()
+            page.unroute("**/api/overview")
+            page.locator("#refreshBtn").click()
+            page.locator("#serviceWarning").wait_for(state="hidden")
             assert "bad-response" not in page.locator("#fresh-inspector").text_content()
             page.locator('main[aria-busy="false"]').wait_for()
             page.close()

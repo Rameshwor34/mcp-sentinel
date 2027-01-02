@@ -527,6 +527,10 @@ def enterprise():
                 )
             )
     for ident, sources, name in [
+        (23, ["cli/main.py", "sentinel_core/server.py"], "test_operator_auth"),
+        (468, ["web/workspace.js", "web/workspace.css"], "dashboard_check"),
+        (473, ["web/workspace.js"], "dashboard_check"),
+        (474, ["web/workspace.js", "web/dashboard.js"], "dashboard_check"),
         (108, ["sentinel_core/policy.py", "cli/main.py"], "test_reload_and_minimize"),
         (
             182,
@@ -546,7 +550,10 @@ def enterprise():
     ]:
         row = rows[ident - 1]
         row["source"].extend(sources)
-        test = "tests/test_gateway_controls.py"
+        test = {
+            "dashboard_check": "tests/browser_checks.py",
+            "test_operator_auth": "tests/test_ui_auth.py",
+        }.get(name, "tests/test_gateway_controls.py")
         row["tests"].append(test)
         line = next(
             i

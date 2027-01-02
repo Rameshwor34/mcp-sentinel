@@ -19,7 +19,8 @@ function create(tag,text,parent){
 }
 const workspace=by("workspace");
 workspace.innerHTML=[
- '<div class="toolbar"><span id="source">Live workspace</span><button id="palette">Find a view</button><button id="help">Shortcuts</button><button id="pause">Pause updates</button><button id="print">Print</button></div>',
+ '<div class="toolbar"><span id="source">Live workspace</span><button id="palette">Find a view</button><button id="tourStart">Take a tour</button><button id="help">Shortcuts</button><button id="pause">Pause updates</button><button id="print">Print</button></div>',
+ '<aside id="tour" hidden><strong id="tourTitle" tabindex="-1"></strong><p id="tourDetail"></p><button id="tourBack">Back</button> <button id="tourNext">Next</button> <button id="tourClose">Exit tour</button></aside>',
  '<details id="settingsPanel"><summary id="settings">View options</summary><div class="options">',
  '<label>Density<select id="density"><option value="normal">Comfortable</option><option value="dense">Compact</option></select></label>',
  '<label>Line height<input id="spacing" type="range" min="1.3" max="2" step=".1"></label>',
@@ -30,6 +31,54 @@ workspace.innerHTML=[
  '<p id="statusText" role="status"></p><p id="issues" role="alert"></p>',
  '<dialog id="commands" aria-labelledby="commandTitle"><h2 id="commandTitle">Find a view</h2><input id="query" aria-label="Search views" placeholder="Search views"><div id="choices"></div><p id="keys"></p><button id="close">Close</button></dialog>'
 ].join("");
+const tourSteps = [
+ ["overview","Start with audit integrity. A broken chain needs investigation before you rely on the decision counts."],
+ ["intel","Review the detected server commands and compare their tool manifests with your approved pins."],
+ ["inspector","Filter by tool or decision, then select an event to review its rule and trace. A snapshot pauses the live event feed."],
+ ["graph","Explore the example risk graph. Use the arrow keys on a node to follow its connections. This example is separate from your local inventory."],
+ ["eval","Compare missed attacks and false alarms on the bundled examples. Results apply only to the evaluated cases."],
+ ["gov","Check outstanding approval requests and review the evidence summary before sharing findings."]
+];
+let tourIndex=0, previousView;
+function showStep(index){
+ const [key,description]=tourSteps[index];
+ const tab=[...tabs].find(t=>t.dataset.tab===key);
+ tourIndex=index;
+ tab.click();
+ by("tour").hidden=false;
+ by("tourTitle").textContent=(index+1)+" of "+tourSteps.length+" · "+tab.textContent;
+ by("tourDetail").textContent=description;
+ by("tourBack").disabled=index===0;
+ by("tourNext").textContent=index===tourSteps.length-1?"Finish":"Next";
+ by("tourTitle").focus()
+}
+function exitTour(){
+ by("tour").hidden=true;
+ previousView?.click();
+ by("tourStart").focus()
+}
+by("tourStart").onclick=()=>{
+ if(by("tour").hidden)previousView=document.querySelector("nav button.active");
+ showStep(0)
+};
+by("tourBack").onclick=()=>showStep(tourIndex-1);
+by("tourNext").onclick=()=>tourIndex===tourSteps.length-1?exitTour():showStep(tourIndex+1);
+by("tourClose").onclick=exitTour;
+for(const tab of tabs)tab.addEventListener("click",()=>{by("tour").hidden=true});
+
+let auditBroken=false;
+const unavailable=new Set();
+function showHealth(){
+ const warnings=[];
+ if(auditBroken)warnings.push("Audit chain verification failed. Preserve the database and investigate before relying on these events.");
+ if(unavailable.size){
+   const names=[...tabs].filter(t=>unavailable.has(t.dataset.tab)).map(t=>t.textContent);
+   warnings.push("Unavailable views · "+names.join(", ")+". Displayed data may be stale. Refresh to retry.")
+ }
+ const el=by("serviceWarning"),message=warnings.join(" ");
+ if(el.textContent!==message)el.textContent=message;
+ el.hidden=!message
+}
 const inspector=by("events-table");
 inspector.innerHTML=[
  '<div class="filters"><label>From (local)<input id="timeFrom" type="datetime-local"></label><label>Until (local)<input id="timeTo" type="datetime-local"></label>',
@@ -244,13 +293,11 @@ async function loadEvents(){
  if(fetching||snapshot)return;
  const ticket=epoch;fetching=true;
  try{
-   const response=await fetch("/api/events?limit=500");
-   if(!response.ok)throw Error("unavailable");
-   const rows=normalize((await response.json()).events);
+   const rows=normalize((await fetchPanel("/api/events?limit=500")).events);
    if(ticket!==epoch||snapshot)return;
    if(paused)pending=rows;
    else if(JSON.stringify(current)!==JSON.stringify(rows)||!by("summary").textContent){current=rows;renderEvents()}
-   showSource();if(!paused)fresh("inspector")
+   showSource();unavailable.delete("inspector");if(!paused)fresh("inspector")
  }finally{fetching=false}
 }
 
@@ -354,11 +401,12 @@ async function update(panel,fn){
  try{
    await fn();
    if(panel==="graph")graphKeys();
-   if(panel!=="inspector")fresh(panel);
+   if(panel!=="inspector"){unavailable.delete(panel);fresh(panel)}
    if(panel==="overview"&&current.length)renderEvents()
  }catch{
+   unavailable.add(panel);
    by("fresh-"+panel).textContent="Unavailable · Check the local server and response format. Refresh to retry."
- }
+ }finally{showHealth()}
 }
 async function refreshAll(){
  if(snapshot)return;

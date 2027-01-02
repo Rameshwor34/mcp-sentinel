@@ -53,6 +53,17 @@ The stdio switches also apply with `--lifecycle`. Run `python -m cli.main eval -
 
 See the [500 enterprise requirements](docs/ENTERPRISE_ROADMAP_500.md#numbered-requirements) and [600 offline proposals](docs/ZERO_COST_IDEAS_600.md). Use `python tools/roadmap.py --roadmap enterprise --item 182` to inspect individual evidence. A named workflow test may cover only part of a proposal.
 
+### Restrict local dashboard access
+
+`sentinel ui` uses loopback by default and permits anonymous access. Keep it off shared networks. For one local operator, generate a token once in a private directory outside the repository, then launch with the same file each time.
+
+```sh
+python -c "from pathlib import Path; import secrets; (Path.home()/'.sentinel-ui-token').open('x').write(secrets.token_urlsafe(32))"
+sentinel ui --token-file ~/.sentinel-ui-token
+```
+
+Use `sentinel` as the browser username and the file contents as the password. SDK clients can send the same token as a bearer credential. Limit file access to your account. The protected mode requires loopback, checks every GET including health probes, and reads the file again on each request. Replace the token atomically to revoke earlier credentials. Close the browser session to clear cached HTTP credentials. This mode provides one shared identity without user roles or SSO.
+
 ## Roadmap evidence
 
 From a source checkout, run `python tools/roadmap.py` for an index summary or

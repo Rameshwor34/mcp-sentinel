@@ -349,7 +349,11 @@ def _cmd_replay(args: argparse.Namespace) -> int:
 
 
 def _cmd_ui(args: argparse.Namespace) -> int:
-    run_server(host=args.host, port=args.port)
+    try:
+        run_server(host=args.host, port=args.port, token_file=args.token_file.expanduser() if args.token_file else None)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot start Command Center ({type(exc).__name__}). Check host, port and local token file.", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -582,6 +586,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui = sub.add_parser("ui", help="Launch MCP Sentinel Obsidian Command Center UI")
     sp_ui.add_argument("--host", default="127.0.0.1")
     sp_ui.add_argument("--port", type=int, default=8420)
+    sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
 
     from cli.offline import register

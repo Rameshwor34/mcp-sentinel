@@ -100,3 +100,9 @@ html[data-theme=contrast] {
 [data-theme=contrast] nav button.active,[data-theme=contrast] a{text-decoration:underline;text-underline-offset:.25em}
 [data-theme=contrast] :is(input,button,select,textarea){border-color:#fff}
 #themeBtn option{color:var(--text);background:var(--surface)}
+#serviceWarning,#tour{padding:1rem 1.25rem;margin-bottom:1rem;border-radius:.6rem;background:var(--surface);line-height:1.6}
+#serviceWarning{border:1px solid var(--rose);color:var(--rose)}
+#tour{border-inline-start:4px solid var(--cyan);margin-top:.75rem}
+#tourTitle{color:var(--cyan)}
+#tourDetail{max-width:78ch;margin:.45rem 0 1rem}
+#tour button:disabled{opacity:.55;cursor:default}

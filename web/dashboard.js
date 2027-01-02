@@ -16,8 +16,16 @@ function decisionBadge(d) {
   return `<span class="badge b-bad">! ${esc(d)}</span>`;
 }
 
+async function fetchPanel(path) {
+  const response = await fetch(path,{signal:AbortSignal.timeout(30000)});
+  if (!response.ok) throw Error("Panel unavailable");
+  return response.json();
+}
+
 async function loadOverview() {
-  const o = await (await fetch("/api/overview")).json();
+  const o = await fetchPanel("/api/overview");
+  if (typeof o.audit_intact !== "boolean") throw Error("Missing audit status");
+  auditBroken = !o.audit_intact;
   document.getElementById("k-servers").textContent = o.scan_summary.total_servers.toLocaleString();
   document.getElementById("k-pins").textContent = o.pins_count.toLocaleString();
 
@@ -36,7 +44,7 @@ async function loadOverview() {
 }
 
 async function loadGraph() {
-  const data = await (await fetch("/api/graph")).json();
+  const data = await fetchPanel("/api/graph");
   graphModel=data.graph;
   const pos = {
     "mcp:market_news": [100, 95],
@@ -79,8 +87,8 @@ async function loadGraph() {
 }
 
 async function loadIntel() {
-  const pins = await (await fetch("/api/pins")).json();
-  const scan = await (await fetch("/api/scan")).json();
+  const pins = await fetchPanel("/api/pins");
+  const scan = await fetchPanel("/api/scan");
   const pt = document.getElementById("pins-table");
   if (!pins.pins.length) {
     pt.innerHTML = `<p class="sub">No pinned tools yet. Tools are automatically pinned on first connection through <code>sentinel proxy</code>.</p>`;
@@ -100,7 +108,7 @@ async function loadIntel() {
 }
 
 async function loadEval() {
-  const data = await (await fetch("/api/eval")).json();
+  const data = await fetchPanel("/api/eval");
   const m = data.metrics;
   document.getElementById("eval-metrics").innerHTML = `
     <div class="card" style="background:var(--surface-2)"><div class="kpi-label">F1 Score</div><div class="kpi-value mono" style="color:var(--emerald)">${(m.f1*100).toFixed(1)}%</div></div>
@@ -121,8 +129,8 @@ async function loadEval() {
 }
 
 async function loadGov() {
-  const rep = await (await fetch("/api/governance/report")).json();
-  const apr = await (await fetch("/api/approvals")).json();
+  const rep = await fetchPanel("/api/governance/report");
+  const apr = await fetchPanel("/api/approvals");
   document.getElementById("gov-disclaimer").textContent = rep.disclaimer;
   document.getElementById("gov-controls").innerHTML =
     `<table><thead><tr><th>Framework</th><th>Control</th><th>Title</th><th>Sentinel Control</th><th>Status</th></tr></thead><tbody>` +

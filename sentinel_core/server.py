@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
+import re
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,6 +41,28 @@ else:
     OPENAPI_SPEC = REPO_ROOT / "docs" / "openapi.json"
 
 
+def read_ui_token(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        token = stream.read(260)
+    if not re.fullmatch(rb"[A-Za-z0-9_-]{32,256}(?:\r?\n)?", token):
+        raise ValueError("Invalid token file")
+    return token.rstrip(b"\r\n")
+
+
+def authorized(headers, token: bytes) -> bool:
+    values = headers.get_all("Authorization", [])
+    if len(values) != 1:
+        return False
+    scheme, _, value = values[0].partition(" ")
+    if scheme.lower() == "basic":
+        expected = base64.b64encode(b"sentinel:" + token)
+    elif scheme.lower() == "bearer":
+        expected = token
+    else:
+        return False
+    return hmac.compare_digest(value.encode("utf8"), expected)
+
+
 class SentinelAPIHandler(BaseHTTPRequestHandler):
     def _apply_security_headers(self) -> None:
         for k, v in security_headers_for_ui().items():
@@ -54,6 +79,21 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self) -> None:  # noqa: N802
+        token_file = getattr(self.server, "token_file", None)
+        if token_file is not None:
+            try:
+                token = read_ui_token(token_file)
+            except (OSError, ValueError):
+                self._send_json({"error": "Authentication unavailable"}, status=503)
+                return
+            if not authorized(self.headers, token):
+                self.send_response(HTTPStatus.UNAUTHORIZED)
+                self.send_header("WWW-Authenticate", 'Basic realm="MCP Sentinel"')
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self._apply_security_headers()
+                self.end_headers()
+                return
         path = urlparse(self.path).path
         if path == "/favicon.ico":
             self.send_response(HTTPStatus.NO_CONTENT)
@@ -223,8 +263,14 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
         return  # Keep console clean
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8420) -> None:
+def run_server(host: str = "127.0.0.1", port: int = 8420, *, token_file: Path | None = None) -> None:
+    if token_file is not None:
+        if host not in {"127.0.0.1", "localhost"}:
+            raise ValueError("Local authentication requires loopback")
+        host = "127.0.0.1"
+        read_ui_token(token_file)
     httpd = ThreadingHTTPServer((host, port), SentinelAPIHandler)
+    httpd.token_file = token_file
     print(f"MCP Sentinel Command Center running at http://{host}:{port}")
     try:
         httpd.serve_forever()
