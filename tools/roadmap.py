@@ -532,6 +532,12 @@ def enterprise():
         "sentinel_core/supervisor.py",
     ]
     for ident, sources, name in [
+        (
+            260,
+            ["site/app.js", "tools/site_model.py", "sentinel_core/pinning.py"],
+            "test_pin_review",
+        ),
+        (464, ["cli/desktop.py"], "test_window"),
         (80, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
         (81, protocol, "test_prompt_template_inspection_flags_hidden_unicode"),
         (82, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
@@ -571,6 +577,8 @@ def enterprise():
         row = rows[ident - 1]
         row["source"].extend(sources)
         test = {
+            "test_pin_review": "tests/test_site.py",
+            "test_window": "tests/test_desktop.py",
             "dashboard_check": "tests/browser_checks.py",
             "test_operator_auth": "tests/test_ui_auth.py",
             "test_upstream_tls": "tests/test_http_isolation.py",

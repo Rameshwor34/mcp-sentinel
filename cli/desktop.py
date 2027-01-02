@@ -7,6 +7,11 @@ import math
 import os
 from pathlib import Path
 import sqlite3
+from queue import SimpleQueue
+from threading import Thread
+from collections import Counter
+
+from sentinel_core.audit import AuditLedger
 
 from sentinel_core.archive_review import reader, timestamp
 
@@ -60,6 +65,24 @@ def read_events(path):
     return clean, len(rows) > LIMIT
 
 
+def verify_readonly(path):
+    with reader(path) as db:
+        result = AuditLedger.verify_connection(db)
+    if not result.valid:
+        return f"Broken chain at index {result.broken_at_index}"
+    if not result.total_events:
+        return "Empty ledger"
+    return f"Chain intact across {result.total_events:,} events"
+
+
+def trace_rows(rows, trace):
+    if not trace:
+        return []
+    return sorted(
+        (r for r in rows if r["trace_id"] == trace), key=lambda r: timestamp(r["ts"])
+    )
+
+
 class Viewer:
     def __init__(self, root):
         import tkinter as tk
@@ -70,11 +93,13 @@ class Viewer:
         self.rows = []
         self.filtered = []
         self.limited = False
+        self.generation = 0
+        self.verifying = False
         self.sort = None
         self.desc = False
         root.title("MCP Sentinel | Event viewer")
-        root.geometry("1090x650")
-        root.minsize(650, 420)
+        root.geometry("1140x740")
+        root.minsize(720, 510)
         bg = "#07171f"
         fg = "#edf6f5"
         accent = "#69f6c2"
@@ -121,6 +146,51 @@ class Viewer:
             fg=fg,
             font=("Segoe UI", 11),
         ).pack(fill="x", padx=20)
+        cards = tk.Frame(root, bg=bg)
+        cards.pack(fill="x", padx=20, pady=(13, 0))
+        self.metrics = {}
+        for index, (key, title, color) in enumerate(
+            [
+                ("All decisions", "Events", fg),
+                ("ALLOW", "Allowed", accent),
+                ("DENY", "Denied", "#ffa099"),
+                ("REQUIRE_HITL", "Review", "#ffd582"),
+            ]
+        ):
+            cards.columnconfigure(index, weight=1, uniform="metric")
+            card = tk.Button(
+                cards,
+                anchor="w",
+                justify="left",
+                text=title + "  0",
+                font=("Segoe UI", 11, "bold"),
+                padx=12,
+                pady=10,
+                bg="#102d38",
+                fg=color,
+                activebackground="#164c50",
+                activeforeground=fg,
+                relief="flat",
+                cursor="hand2",
+                command=lambda key=key: self.decision.set(key),
+            )
+            card.grid(row=0, column=index, padx=(0, 5), sticky="ew")
+            self.metrics[key] = (title, card)
+        checks = tk.Frame(root, bg=bg)
+        checks.pack(fill="x", padx=20, pady=(10, 0))
+        self.verify_label = tk.StringVar(
+            value="Open a SQLite ledger to check the chain."
+        )
+        self.verify_button = ttk.Button(
+            checks, text="Verify ledger", command=self.verify, state="disabled"
+        )
+        self.verify_button.pack(side="left")
+        tk.Label(checks, textvariable=self.verify_label, bg=bg, fg=fg).pack(
+            side="left", padx=10
+        )
+        ttk.Button(checks, text="View trace", command=self.show_trace).pack(
+            side="right"
+        )
         bar = tk.Frame(root, bg=bg)
         bar.pack(fill="x", padx=20, pady=16)
         tk.Label(bar, text="Search", bg=bg, fg=fg).pack(side="left", padx=(0, 8))
@@ -146,6 +216,17 @@ class Viewer:
             self.tree.column(
                 k, width=205 if k in ("ts", "rule_id") else 150, stretch=False
             )
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self.show_trace() if self.tree.identify_row(e.y) else None,
+        )
+        self.tree.bind("<Return>", lambda e: self.show_trace())
+        for key, color in [
+            ("DENY", "#ffaaa5"),
+            ("REQUIRE_HITL", "#ffd582"),
+            ("ALLOW", "#9eebd2"),
+        ]:
+            self.tree.tag_configure(key, foreground=color)
         self.tree.grid(row=0, column=0, sticky="nsew")
         for axis, orient, row, col in [
             ("x", "horizontal", 1, 0),
@@ -184,6 +265,8 @@ class Viewer:
     def load(self, path):
         try:
             rows, limited = read_events(path)
+            with path.open("rb") as stream:
+                ledger = stream.read(16) == b"SQLite format 3\x00"
         except (
             OSError,
             ValueError,
@@ -198,7 +281,17 @@ class Viewer:
                 "Could not read that file. Check the event format, permissions and size."
             )
             return False
+        self.generation += 1
         self.path, self.rows, self.limited = path, rows, limited
+        self.ledger = ledger
+        self.verify_button.configure(
+            state="normal" if ledger and not self.verifying else "disabled"
+        )
+        self.verify_label.set(
+            "Chain unchecked"
+            if ledger
+            else "Snapshot only. Chain verification requires the original ledger."
+        )
         self.render()
         return True
 
@@ -210,11 +303,22 @@ class Viewer:
     def render(self):
         query = self.search.get().casefold().strip()
         decision = self.decision.get()
-        self.filtered = [
+        matches = [
             row
             for row in self.rows
-            if (decision == "All decisions" or decision == row["decision"])
-            and (not query or any(query in str(v).casefold() for v in row.values()))
+            if not query or any(query in str(v).casefold() for v in row.values())
+        ]
+        counts = Counter(r["decision"] for r in matches)
+        counts["All decisions"] = len(matches)
+        for key, (title, button) in self.metrics.items():
+            button.configure(
+                text=f"{title}   {counts[key]:,}",
+                bg="#19544f" if key == decision else "#102d38",
+            )
+        self.filtered = [
+            row
+            for row in matches
+            if decision == "All decisions" or row["decision"] == decision
         ]
         if self.sort:
 
@@ -230,16 +334,122 @@ class Viewer:
 
             self.filtered.sort(key=key, reverse=self.desc)
         self.tree.delete(*self.tree.get_children())
-        for row in self.filtered:
-            self.tree.insert("", "end", values=list(row.values()))
+        for i, row in enumerate(self.filtered):
+            self.tree.insert(
+                "",
+                "end",
+                iid=str(i),
+                values=list(row.values()),
+                tags=(row["decision"],),
+            )
+        for key, title in COLUMNS.items():
+            self.tree.heading(
+                key,
+                text=title
+                + (("  v" if self.desc else "  ^") if self.sort == key else ""),
+            )
         if self.path:
             self.summary.set(
                 f"{self.path.name}   /   {len(self.filtered):,} of {len(self.rows):,} events"
                 + ("   /   First 5,000 only" if self.limited else "")
             )
             self.info.set(
-                "Read-only   /   Click a heading to sort   /   Saved rows include trace IDs and event metadata"
+                "Read-only   /   Enter opens a trace   /   Saved rows include trace IDs and event metadata"
             )
+
+    def verify(self):
+        if self.verifying or not self.path or not self.ledger:
+            return
+        generation, path = self.generation, self.path
+        self.verifying = True
+        self.verify_label.set("Checking all ledger entries...")
+        self.verify_button.configure(state="disabled")
+        queue = SimpleQueue()
+
+        def worker():
+            try:
+                queue.put(verify_readonly(path))
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                IndexError,
+                RecursionError,
+                OverflowError,
+                sqlite3.Error,
+            ):
+                queue.put("Could not verify this ledger.")
+
+        def poll():
+            if queue.empty():
+                self.root.after(50, poll)
+                return
+            self.verifying = False
+            if self.ledger:
+                self.verify_button.configure(state="normal")
+            if generation == self.generation:
+                self.verify_label.set(queue.get())
+
+        Thread(target=worker, daemon=True).start()
+        self.root.after(50, poll)
+
+    def show_trace(self):
+        import tkinter as tk
+        from tkinter import ttk
+
+        selected = self.tree.selection()
+        if not selected:
+            self.info.set("Select an event with a trace ID.")
+            return
+        row = self.filtered[int(selected[0])]
+        events = trace_rows(self.rows, row["trace_id"])
+        if not events:
+            self.info.set("This event has no trace ID.")
+            return
+        window = tk.Toplevel(self.root, bg="#07171f")
+        window.title("MCP Sentinel | Trace timeline")
+        window.geometry("780x520")
+        window.bind("<Escape>", lambda e: window.destroy())
+        tk.Label(
+            window,
+            text=f"{len(events):,} loaded events   /   Earliest first   /   All decisions",
+            bg="#07171f",
+            fg="#69f6c2",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", padx=18, pady=12)
+        scroll = ttk.Scrollbar(window)
+        scroll.pack(side="right", fill="y")
+        body = tk.Text(
+            window,
+            bg="#0e242e",
+            fg="#edf6f5",
+            font=("Consolas", 11),
+            wrap="word",
+            padx=18,
+            pady=12,
+            yscrollcommand=scroll.set,
+            borderwidth=0,
+        )
+        scroll.config(command=body.yview)
+        body.pack(expand=True, fill="both")
+        body.tag_configure("active", background="#19544f")
+        body.insert("end", f"Trace {row['trace_id']}\n\n")
+        for i, event in enumerate(events, 1):
+            if event is row:
+                body.mark_set("chosen", "end-1c")
+                body.mark_gravity("chosen", "left")
+            body.insert(
+                "end",
+                f"{i:02}   {event['ts']}   {event['decision']}   {event['gateway_latency_ms']:.2f} ms\n"
+                f"     {event['server_id']} / {event['tool_name']}   {event['rule_id']}\n"
+                f"     Event {event['event_id']}\n\n",
+                "active" if event is row else "",
+            )
+        body.configure(state="disabled")
+        body.see("chosen")
+        body.focus_set()
+        return window
 
     def save(self):
         from tkinter import filedialog

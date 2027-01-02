@@ -109,5 +109,83 @@ const sentinelExample = {
       ],
       "routes": 0
     }
+  ],
+  "manifests": [
+    {
+      "description": "Read a document from the current workspace.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "hash": "bc98c392b0fe26929da89ce38ed3d1726cedb58dad7667c166ddcc523189e58f",
+      "decision": "ALLOW",
+      "rule": "policy_allow"
+    },
+    {
+      "description": "Read a document from any linked workspace.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "hash": "9d11f6761a272d21a2e984665e8409f067feecc68fa41ff265dffff0d977f16d",
+      "decision": "DENY",
+      "rule": "manifest_drift_detected"
+    },
+    {
+      "description": "Read a document from the current workspace.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "workspace"
+        ]
+      },
+      "hash": "6a1a4c5846f4cb79763c584baa6ee82177e6761e272f78cf1a2c52cc67017e55",
+      "decision": "DENY",
+      "rule": "manifest_drift_detected"
+    },
+    {
+      "description": "Read a document from any linked workspace.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "workspace"
+        ]
+      },
+      "hash": "57257ce8833ea3b3d3cdf120032ef90ee984261e054fbcc121a8bbfbc1a1d4c0",
+      "decision": "DENY",
+      "rule": "manifest_drift_detected"
+    }
   ]
 };

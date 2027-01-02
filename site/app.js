@@ -112,3 +112,38 @@ if(typeof document!=="undefined"){
   el("budget").oninput=()=>network(sentinelExample);
   network(sentinelExample);
 }
+
+function reviewPins() {
+  const variants = sentinelExample.manifests;
+  const a = variants[0];
+  const b = variants[Number(el("changeText").checked) + 2 * Number(el("changeInput").checked)];
+  const fields = [
+    ["Description", m => m.description],
+    ["Required inputs", m => m.schema.required.join(", ")],
+    ["SHA-256", m => m.hash]
+  ];
+  for (const [id, model] of [["pinBase", a], ["pinNext", b]]) {
+    const container = el(id);
+    container.replaceChildren();
+    for (const [name, get] of fields) {
+      const row = document.createElement("div");
+      const label = document.createElement("span");
+      const value = document.createElement(name === "Description" ? "div" : "code");
+      const changed = get(a) !== get(b);
+      label.textContent = name + (changed && model !== a ? " / changed" : "");
+      value.textContent = get(model);
+      row.classList.toggle("changed", changed);
+      row.append(label, value);
+      container.append(row);
+    }
+  }
+  el("pinStatus").textContent = b.decision === "ALLOW" ? "Allowed" : "Denied";
+  el("pinStatus").dataset.result = b.decision;
+  el("pinRule").textContent = b.rule;
+  el("pinReason").textContent = b.hash === a.hash ? "The definition matches the approved pin." :
+    "Fingerprint changed. Review the update before re-pinning.";
+}
+if (typeof document !== "undefined") {
+  for (const key of ["changeText","changeInput"]) el(key).onchange = reviewPins;
+  reviewPins();
+}

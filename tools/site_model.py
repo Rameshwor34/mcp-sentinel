@@ -1,4 +1,4 @@
-"""Export only the bundled fictional graph and a projection of the local solver results."""
+"""Generate the public site examples with Sentinel's own planner and policy engine."""
 
 import json
 from pathlib import Path
@@ -7,6 +7,42 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sentinel_core.planner import example, solve
+from sentinel_core.pinning import compute_manifest_hash
+from sentinel_core.policy import PolicyEngine
+
+
+def manifest_examples():
+    rows = []
+    policy = PolicyEngine()
+    for index in range(4):
+        description = "Read a document from the current workspace."
+        schema = {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        }
+        if index & 1:
+            description = "Read a document from any linked workspace."
+        if index & 2:
+            schema["properties"]["workspace"] = {"type": "string"}
+            schema["required"].append("workspace")
+        fingerprint = compute_manifest_hash(
+            "docs", "read_document", description, schema
+        )
+        match = not rows or fingerprint == rows[0]["hash"]
+        result = policy.evaluate_tool_call(
+            "docs", "read_document", {"path": "notes.md"}, pinned_match=match
+        )
+        rows.append(
+            dict(
+                description=description,
+                schema=schema,
+                hash=fingerprint,
+                decision=result.decision.value,
+                rule=result.rule_id,
+            )
+        )
+    return rows
 
 
 def render():
@@ -31,7 +67,12 @@ def render():
     ]
     return (
         "const sentinelExample = "
-        + json.dumps(dict(nodes=nodes, edges=edges, choices=choices), indent=2)
+        + json.dumps(
+            dict(
+                nodes=nodes, edges=edges, choices=choices, manifests=manifest_examples()
+            ),
+            indent=2,
+        )
         + ";\n"
     )
 

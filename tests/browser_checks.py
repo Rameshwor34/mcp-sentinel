@@ -347,6 +347,19 @@ def site_check(browser, url):
     assert "No matching" in page.locator("#scan-output").inner_text()
     page.locator("#sample").click()
     assert "UNICODE" in page.locator("#scan-output").inner_text()
+    from tools.site_model import manifest_examples
+
+    for index, expected in enumerate(manifest_examples()):
+        page.locator("#changeText").set_checked(bool(index & 1))
+        page.locator("#changeInput").set_checked(bool(index & 2))
+        assert page.locator("#pinRule").inner_text() == expected["rule"]
+        assert page.locator("#pinNext code").last.inner_text() == expected["hash"]
+        assert page.locator("#pinNext .changed").count() == index.bit_count() + int(
+            index != 0
+        )
+        assert page.locator("#pinStatus").inner_text() == (
+            "Denied" if index else "Allowed"
+        )
     page.locator("#budget").press("Home")
     assert page.locator("#score").inner_text() == "2.2547"
     assert page.locator("#edges li").count() == 7

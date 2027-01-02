@@ -42,3 +42,16 @@ def test_reference_graph():
     from tools.site_model import render
 
     assert (ROOT / "site" / "example.js").read_text(encoding="utf8") == render()
+
+
+def test_pin_review():
+    from tools.site_model import manifest_examples
+    from sentinel_core.pinning import compute_manifest_hash
+
+    rows = manifest_examples()
+    assert len({row["hash"] for row in rows}) == 4
+    assert [row["decision"] for row in rows] == ["ALLOW", "DENY", "DENY", "DENY"]
+    for row in rows:
+        assert row["hash"] == compute_manifest_hash(
+            "docs", "read_document", row["description"], row["schema"]
+        )

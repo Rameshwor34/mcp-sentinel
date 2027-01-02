@@ -1,7 +1,7 @@
 import json
 import pytest
 
-from cli.desktop import Viewer, read_events
+from cli.desktop import Viewer, read_events, trace_rows, verify_readonly
 from sentinel_core.audit import AuditLedger
 from sentinel_core.models import SecurityEvent, Decision
 
@@ -61,6 +61,25 @@ def test_window(tmp_path, monkeypatch):
         path = tmp_path / "events.db"
         ledger(path)
         assert viewer.load(path)
+        assert viewer.verify_button.instate(["!disabled"])
+        viewer.metrics["DENY"][1].invoke()
+        assert [r["decision"] for r in viewer.filtered] == ["DENY"]
+        viewer.tree.selection_set("0")
+        window = viewer.show_trace()
+        body = next(w for w in window.winfo_children() if isinstance(w, tk.Text))
+        text = body.get("1.0", "end")
+        assert text.index("ALLOW") < text.index("DENY") and "secret" not in text
+        assert body.tag_ranges("active")
+        window.destroy()
+        viewer.verify()
+        import time
+
+        until = time.monotonic() + 4
+        while viewer.verifying and time.monotonic() < until:
+            root.update()
+            time.sleep(0.01)
+        assert "intact across 2" in viewer.verify_label.get()
+        viewer.metrics["All decisions"][1].invoke()
         viewer.order("gateway_latency_ms")
         assert viewer.filtered[0]["decision"] == "ALLOW"
         viewer.decision.set("DENY")
@@ -79,5 +98,29 @@ def test_window(tmp_path, monkeypatch):
         viewer.reload()
         root.update()
         assert viewer.filtered[0]["decision"] == "DENY"
+        viewer.verify()
+        assert viewer.load(output)
+        assert viewer.verify_button.instate(["disabled"])
+        assert "Snapshot only" in viewer.verify_label.get()
     finally:
         root.destroy()
+
+
+def test_readonly_integrity_and_timelines(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    path = tmp_path / "events.db"
+    ledger(path)
+    rows, _ = read_events(path)
+    assert [
+        r["event_id"] for r in trace_rows(rows + [dict(rows[0], trace_id="other")], "t")
+    ] == ["0", "1"]
+    assert trace_rows(rows, "") == []
+    original = path.read_bytes()
+    assert "intact" in verify_readonly(path)
+    assert original == path.read_bytes()
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("UPDATE security_events SET tool_name='changed' WHERE seq=1")
+        db.commit()
+    assert "Broken chain" in verify_readonly(path)

@@ -1,6 +1,6 @@
 # MCP Sentinel
 
-[**Open the website**](https://rameshwor34.github.io/mcp-sentinel/) · [Try the policy playground](https://rameshwor34.github.io/mcp-sentinel/#demo) · [Install locally](https://rameshwor34.github.io/mcp-sentinel/#start)
+[**Open the website**](https://rameshwor34.github.io/mcp-sentinel/) · [Try the policy playground](https://rameshwor34.github.io/mcp-sentinel/#demo) · [Review a manifest](https://rameshwor34.github.io/mcp-sentinel/#manifest) · [Install locally](https://rameshwor34.github.io/mcp-sentinel/#start)
 
 [![CI](https://github.com/Rameshwor34/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Rameshwor34/mcp-sentinel/actions)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-cyan.svg)](LICENSE)
@@ -23,6 +23,13 @@ to filter, and F5 to reload. It displays up to the latest 5,000 ledger events
 or the first 5,000 snapshot rows (16 MiB file limit). Both interfaces export
 metadata that can include tool, server and trace identifiers. Review before
 sharing. The viewer does not start the gateway.
+
+Select a decision count to filter the search results. Press Enter on an event
+to inspect its trace across all loaded rows, including decisions hidden by
+filters. Choose **Verify ledger** to check the full SQLite chain in a background
+thread. This checks the records present at verification time. It cannot establish
+whether the tail was removed without a separately preserved checkpoint. JSON
+snapshots contain metadata only and cannot verify the ledger.
 
 ## Set a strict stdio policy
 
