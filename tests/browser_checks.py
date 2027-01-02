@@ -516,13 +516,15 @@ def site_check(browser, url):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.go_back()
     page.locator('a[href="alerts.html"]').click()
-    assert page.locator("details").count() == 10
+    assert page.locator("details").count() == 11
     page.locator("#review").check()
     assert page.locator("details:visible").count() == 1
     page.locator("details:visible summary").click()
     assert page.locator("li:visible").count() == 2
     page.locator("#deny").check()
-    assert page.locator("details:visible").count() == 9
+    assert page.locator("details:visible").count() == 10
+    page.get_by_text("Launch approval failed").click()
+    assert page.get_by_text("Compare the server ID", exact=False).is_visible()
     page.get_by_text("Local server could not start").click()
     assert page.get_by_text("Run proxy --preflight", exact=False).is_visible()
     page.get_by_text("Failure details withheld").click()

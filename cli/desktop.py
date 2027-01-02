@@ -38,6 +38,10 @@ RULE_GUIDES = {
         "Request key missing or invalid",
         "Send one Idempotency-Key header with 8 to 128 approved characters. Reuse the original key for retries.",
     ),
+    "launch_approval_failed": (
+        "Launch approval failed",
+        "Compare the server ID, executable, arguments, working directory and pinned files with the reviewed launch. Check the trusted key before approving any changes.",
+    ),
     "child_start_failed": (
         "Local server could not start",
         "Run proxy --preflight with the same command and environment options. Check the executable path and permissions.",

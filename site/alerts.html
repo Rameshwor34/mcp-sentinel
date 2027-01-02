@@ -11,12 +11,15 @@ code{display:block;color:#006754;margin-top:1rem}li{margin:.4rem 0}
 input{accent-color:#006754}label{display:inline-block;padding:8px 10px;margin:4px;border:1px solid #a8c6bf;border-radius:8px}
 input:checked+label{background:#063c38;color:white}#deny:checked~.review,#review:checked~.deny{display:none}
 </style></head><body><header>MCP Sentinel / Fictional demonstration</header>
-<h1>16 alerts in 10 groups</h1>
+<h1>17 alerts in 11 groups</h1>
 <p>Events with the same server, tool, decision and rule stay together until a gap exceeds five minutes. Open a group to review guidance and individual events in UTC.</p>
 <input type="radio" name="type" id="all" checked><label for="all">All groups</label>
-<input type="radio" name="type" id="deny"><label for="deny">Denied (9)</label>
+<input type="radio" name="type" id="deny"><label for="deny">Denied (10)</label>
 <input type="radio" name="type" id="review"><label for="review">Review (1)</label>
-<details class="deny"><summary><b>Local server stopped after timeout</b> · 1 alerts
+<details class="deny"><summary><b>Launch approval failed</b> · 1 alerts
+        <span>docs / stdio · DENY</span>
+        <small>Latest 2026-01-01T10:16:00+00:00</small></summary>
+        <code>launch_approval_failed</code><p>Compare the server ID, executable, arguments, working directory and pinned files with the reviewed launch. Check the trusted key before approving any changes.</p><ol><li><time>2026-01-01T10:16:00+00:00</time> · Event demo-16 · Trace session-5</li></ol></details><details class="deny"><summary><b>Local server stopped after timeout</b> · 1 alerts
         <span>docs / stdio · DENY</span>
         <small>Latest 2026-01-01T10:15:00+00:00</small></summary>
         <code>child_shutdown_timeout</code><p>The child stayed open after input ended. Check for pending writes before restarting the server.</p><ol><li><time>2026-01-01T10:15:00+00:00</time> · Event demo-15 · Trace session-5</li></ol></details><details class="deny"><summary><b>Local server exited unexpectedly</b> · 1 alerts

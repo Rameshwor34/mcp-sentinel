@@ -596,3 +596,19 @@ Open the ledger in the desktop viewer and press Ctrl+G to find the event. A gate
 Ordinary stdio proxy runs discard the child process's stderr. On a launch failure, nonzero exit or forced shutdown, Sentinel emits a fixed message with an audit event ID. Press Ctrl+G in the desktop viewer to open that event. If the direct child has not exited five seconds after its input closes, the proxy stops it and returns code 2. Check the operation before retrying any write. This does not terminate an entire descendant process tree.
 
 Use --preflight with the same --clean-env and --pass-env options to review the environment names selected for launch. Preflight checks executable availability and the working directory without starting the server. A supervised run with --lifecycle records diagnostic fingerprints and repeat counts. Keep these reports private. The proxy cannot control separate logs a server writes itself.
+
+## Approve a local MCP server launch offline
+
+Install the optional signing dependency with `python -m pip install ".[signing]"` or use a local wheel mirror. Use an Ed25519 private PEM key on the signing machine and provision its trusted public PEM separately. Review the executable, script and invocation first. This example uses an absolute interpreter path and assumes the same installation paths and working directory at verification.
+
+```sh
+sentinel launch-sign --server-id notes --private-key sign.pem --out notes.launch --file notes.py -- /usr/bin/python3 notes.py
+sentinel proxy --server-id notes --launch-record notes.launch --launch-public-key verify.pem --clean-env --preflight -- /usr/bin/python3 notes.py
+sentinel proxy --server-id notes --launch-record notes.launch --launch-public-key verify.pem --clean-env -- /usr/bin/python3 notes.py
+```
+
+On Windows use an absolute path to python.exe. Batch launchers are excluded. The first command writes a new record without starting the child. The second checks approval without executing it. The third rechecks immediately before spawning. Supervised startup retries also recheck the signed record. A mismatch blocks launch. Use the event ID with Ctrl+G in the desktop viewer to investigate. The option is off by default. Protect the host configuration so the guard cannot be removed or the trusted key replaced.
+
+The record binds the server ID, working directory, resolved executable path, SHA-256 of its contents, a digest of the exact argument vector and each file explicitly included with --file. Repeat --file for scripts and configuration. Keep secrets out of arguments. The record includes paths and hashes. Keep private keys outside child access.
+
+Protect approved directories from writes. Files can change between verification and OS execution. Environment values, imported dependencies, descendants and files omitted from the command's --file list are outside the check. Older valid records remain usable until removed from trusted configuration. Use operating-system isolation to constrain the process after launch.

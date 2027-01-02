@@ -130,16 +130,28 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     upstream = list(args.upstream)
     if upstream and upstream[0] == "--":
         upstream = upstream[1:]
+    guard = None
+    if args.launch_record or args.launch_public_key:
+        from sentinel_core.launch import LaunchGuard
+        try:
+            if not args.launch_record or not args.launch_public_key:
+                raise ValueError("Missing launch settings")
+            guard = LaunchGuard(args.launch_record, args.launch_public_key)
+        except (ValueError, OSError, TypeError):
+            print("Provide a launch record and trusted Ed25519 public key with the signing extra.", file=sys.stderr)
+            return 2
     if args.preflight or args.lifecycle:
         from sentinel_core import supervisor
         if args.preflight:
             check = supervisor.preflight(upstream, child_env)
+            if guard:
+                check["launch_approved"] = guard.check(args.server_id, upstream)
             print(json.dumps(check, indent=2))
-            return 0 if check["executable"] and check["cwd"] else 2
+            return 0 if check["executable"] and check["cwd"] and check.get("launch_approved", True) else 2
         try:
             settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
             with args.lifecycle.open("x", encoding="utf8") as report:
-                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy,child_env=child_env,metadata_only=args.metadata_only,protocol_version=args.protocol_version,redactor=redactor)
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,launch_guard=guard,policy=policy,child_env=child_env,metadata_only=args.metadata_only,protocol_version=args.protocol_version,redactor=redactor)
         except (OSError,TypeError,ValueError,AttributeError) as err:
             print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
             return 2
@@ -149,6 +161,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     return run_stdio_proxy(
         server_id=args.server_id,
         upstream_cmd=upstream,
+        launch_guard=guard,
         child_env=child_env,
         protocol_version=args.protocol_version,
         metadata_only=args.metadata_only,
@@ -589,11 +602,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp_scan.add_argument("--fail-on-high", action="store_true", help="Exit 1 if HIGH/CRITICAL found")
     sp_scan.set_defaults(func=_cmd_scan)
 
+    from sentinel_core.launch import sign as sign_launch
+    launcher = sub.add_parser("launch-sign", help="Approve a local executable and exact invocation offline")
+    launcher.add_argument("--server-id", required=True)
+    launcher.add_argument("--private-key", type=Path, required=True)
+    launcher.add_argument("--out", type=Path, required=True)
+    launcher.add_argument("--file", type=Path, action="append", default=[], help="Also pin a script or config file")
+    launcher.add_argument("upstream", nargs=argparse.REMAINDER)
+    launcher.set_defaults(func=sign_launch)
+
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
     from sentinel_core.handshake import version_pin
     sp_proxy.add_argument("--protocol-version", type=version_pin, metavar="YYYY-MM-DD", help="Require this exact version on both sides of the stdio handshake")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
     sp_proxy.add_argument("--reload-policy", action="store_true", help="Validate file on every tool policy evaluation")
+    sp_proxy.add_argument("--launch-record", type=Path, help="Require this signed launch approval")
+    sp_proxy.add_argument("--launch-public-key", type=Path, help="Trusted Ed25519 launch verification key")
     sp_proxy.add_argument("--clean-env", action="store_true", help="Pass only basic system variables to the child")
     sp_proxy.add_argument("--pass-env", action="append", default=[], metavar="NAME", help="Also pass this named variable with --clean-env")
     sp_proxy.add_argument("--metadata-only", action="store_true", help="Omit arguments and free text from the event ledger")

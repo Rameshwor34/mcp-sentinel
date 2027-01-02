@@ -77,6 +77,7 @@ def run(
     metadata_only=False,
     protocol_version=None,
     redactor=DEFAULT,
+    launch_guard=None,
 ):
     start = time.monotonic()
 
@@ -122,6 +123,10 @@ def run(
         reply(dict(jsonrpc="2.0", id=ident, error=dict(code=-32000, message=reason)))
 
     def spawn():
+        from .launch import approved
+        if not approved(launch_guard, server, command, processor):
+            emit("launch_approval_failed")
+            return None
         proc = subprocess.Popen(
             command,
             env=child_env,
@@ -197,6 +202,8 @@ def run(
     ):
         raise ValueError("invalid supervisor settings")
     proc = spawn()
+    if proc is None:
+        return 2
     # Retry only failures before intake opens. No previously sent call can be repeated.
     for _ in range(retries):
         try:
@@ -210,6 +217,8 @@ def run(
             return 0
         emit("restart", code=proc.returncode)
         proc = spawn()
+        if proc is None:
+            return 2
 
     def writer():
         try:

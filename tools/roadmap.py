@@ -747,6 +747,11 @@ def enterprise():
         ),
         (224, [".github/workflows/ci.yml", "cli/main.py"], "test_asr_gate"),
         (
+            242,
+            ["cli/main.py", "sentinel_core/launch.py", "sentinel_core/gateway.py", "sentinel_core/supervisor.py"],
+            "test_signed_launch",
+        ),
+        (
             241,
             ["cli/main.py", "sentinel_core/gateway.py", "sentinel_core/supervisor.py"],
             "test_child_environment",
@@ -796,6 +801,7 @@ def enterprise():
             "test_operator_auth": "tests/test_ui_auth.py",
             "test_upstream_tls": "tests/test_http_isolation.py",
             "test_failure_diagnostics": "tests/test_freeze_stdio.py",
+            "test_signed_launch": "tests/test_ed25519_bundles.py",
             "test_gateway_drain": "tests/test_http_isolation.py",
             "test_gateway_ipv6": "tests/test_http_isolation.py",
             "test_frame_boundaries": "tests/test_http_isolation.py",

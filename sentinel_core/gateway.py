@@ -722,7 +722,7 @@ def _stdio_frames(stream, limit=2_097_152):
 
 
 def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host", *,
-                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False, protocol_version=None, redactor=DEFAULT) -> int:
+                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False, protocol_version=None, redactor=DEFAULT, launch_guard=None) -> int:
     """Spawn an upstream MCP server over stdio and proxy JSON-RPC traffic through Sentinel Gateway."""
     if not upstream_cmd:
         sys.stderr.write("[mcp-sentinel] ERROR: No upstream MCP command provided after '--'.\n")
@@ -735,6 +735,9 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
         )
         sys.stderr.write(f"[mcp-sentinel] {message} (event {event.event_id})\n")
 
+    from .launch import approved
+    if not approved(launch_guard, server_id, upstream_cmd, processor):
+        return 2
     try:
         proc = subprocess.Popen(
             upstream_cmd,

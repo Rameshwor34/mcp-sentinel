@@ -165,3 +165,164 @@ def test_signed_policy_check(bundle):
     assert main(command) == 0
     policy.write_text('{"default_allow_tools":true}')
     assert main(command) == 2
+
+
+@pytest.mark.parametrize("supervised", [False, True])
+def test_signed_launch(tmp_path, supervised, monkeypatch, capsys):
+    import subprocess
+    import sys
+    from sentinel_core.audit import AuditLedger
+
+    private, public = keys(tmp_path)
+    record = tmp_path / "approval.json"
+    script = tmp_path / "child.py"
+    marker = tmp_path / "launched"
+    db = tmp_path / "ledger.db"
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(db))
+    script.write_text(
+        "from pathlib import Path\nimport sys\nPath(sys.argv[1]).touch()\n"
+    )
+    cmd = ["--", sys.executable, str(script), str(marker), "private-argument"]
+    sign = [
+        "launch-sign",
+        "--server-id",
+        "notes",
+        "--private-key",
+        str(private),
+        "--out",
+        str(record),
+        "--file",
+        str(script),
+    ] + cmd
+    assert main(sign) == 0
+    assert main(sign) == 2
+    assert not marker.exists()
+    raw = record.read_bytes()
+    assert b"private-argument" not in raw
+    proxy = [
+        "proxy",
+        "--server-id",
+        "notes",
+        "--launch-record",
+        str(record),
+        "--launch-public-key",
+        str(public),
+    ]
+    assert main(proxy + ["--preflight"] + cmd) == 0
+    assert not marker.exists()
+    assert main(proxy + ["--preflight"] + cmd + ["extra"]) == 2
+    assert main(proxy[:2] + ["other"] + proxy[3:] + ["--preflight"] + cmd) == 2
+    assert main(proxy[:-2] + ["--preflight"] + cmd) == 2
+    record.write_bytes(raw.replace(b"notes", b"other"))
+    assert main(proxy + ["--preflight"] + cmd) == 2
+    record.write_bytes(raw)
+    with monkeypatch.context() as changed:
+        changed.chdir(tmp_path)
+        assert main(proxy + ["--preflight"] + cmd) == 2
+    assert "private-argument" not in capsys.readouterr().err
+    for i in range(2):
+        options = ["--lifecycle", str(tmp_path / f"events{i}")] if supervised else []
+        run = subprocess.run(
+            [sys.executable, "-m", "cli.main", *proxy, *options, *cmd],
+            input="",
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert "private-argument" not in run.stderr
+        if i == 0:
+            assert marker.exists() and run.returncode == 0, run.stderr
+            marker.unlink()
+            script.write_text(script.read_text() + "# changed\n")
+        else:
+            assert run.returncode == 2 and not marker.exists()
+            assert (
+                AuditLedger(db).list_events()[0]["rule_id"] == "launch_approval_failed"
+            )
+
+
+def test_signed_restart(tmp_path, monkeypatch):
+    import sys
+
+    private, public = keys(tmp_path)
+    marker = tmp_path / "counter"
+    marker.write_text("")
+    script = tmp_path / "child.py"
+    script.write_text(
+        "from pathlib import Path\nimport sys\nwith Path(sys.argv[1]).open('a') as f: f.write('x')\nsys.exit(1)"
+    )
+    settings = tmp_path / "config.json"
+    settings.write_text('{"restarts":1,"restart_window_ms":3000}')
+    record = tmp_path / "launch.json"
+    log = tmp_path / "lifecycle"
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    cmd = ["--", sys.executable, str(script), str(marker)]
+    assert (
+        main(
+            [
+                "launch-sign",
+                "--server-id",
+                "test",
+                "--private-key",
+                str(private),
+                "--out",
+                str(record),
+                "--file",
+                str(marker),
+                "--file",
+                str(script),
+            ]
+            + cmd
+        )
+        == 0
+    )
+    assert (
+        main(
+            [
+                "proxy",
+                "--server-id",
+                "test",
+                "--launch-record",
+                str(record),
+                "--launch-public-key",
+                str(public),
+                "--lifecycle",
+                str(log),
+                "--supervision",
+                str(settings),
+            ]
+            + cmd
+        )
+        == 2
+    )
+    assert marker.read_text() == "x"
+    assert "launch_approval_failed" in log.read_text()
+
+
+def test_changed_executable(tmp_path):
+    private, public = keys(tmp_path)
+    binary = tmp_path / "fixture.exe"
+    binary.write_bytes(b"reviewed")
+    record = tmp_path / "approval.json"
+    cmd = ["--", str(binary)]
+    assert (
+        main(
+            [
+                "launch-sign",
+                "--server-id",
+                "notes",
+                "--private-key",
+                str(private),
+                "--out",
+                str(record),
+            ]
+            + cmd
+        )
+        == 0
+    )
+    from sentinel_core.launch import LaunchGuard
+
+    guard = LaunchGuard(record, public)
+    assert guard.check("notes", cmd[1:])
+    binary.write_bytes(b"modified")
+    assert not guard.check("notes", cmd[1:])
