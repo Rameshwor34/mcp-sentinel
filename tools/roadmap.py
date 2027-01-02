@@ -539,6 +539,7 @@ def enterprise():
         ),
         (457, ["web/workspace.js"], "dashboard_check"),
         (458, ["web/workspace.js"], "dashboard_check"),
+        (267, ["tools/verify_release.py"], "test_reproducible_wheels"),
         (464, ["cli/desktop.py"], "test_window"),
         (85, ["sentinel_core/supervisor.py"], "test_runtime_budget"),
         (
@@ -647,6 +648,7 @@ def enterprise():
             "test_restricted_pod_and_network": "tests/test_chart.py",
             "test_pin_review": "tests/test_site.py",
             "test_printable_review": "tests/test_desktop.py",
+            "test_reproducible_wheels": "tests/test_release.py",
             "test_window": "tests/test_desktop.py",
             "dashboard_check": "tests/browser_checks.py",
             "test_operator_auth": "tests/test_ui_auth.py",

@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install tests and optional signing support
-        run: python -m pip install --upgrade pip pytest "cryptography>=43.0" PyYAML
+        run: python -m pip install --upgrade pip pytest "cryptography>=43.0" PyYAML "setuptools>=77" wheel packaging playwright
       - name: Render deployment profiles offline
         run: |
           helm lint deploy/helm/mcp-sentinel --strict
@@ -29,3 +29,12 @@ jobs:
         run: python -m cli.main eval --fail-under-f1 0.85 --fail-over-asr 0
       - name: Run Graph RBCO prototype check
         run: python -m cli.main graph
+
+      - name: Check the JavaScript SDK contract
+        run: node tests/sdk_contract.mjs
+      - name: Exercise local interfaces in Chrome
+        env:
+          BROWSER_CHANNEL: chrome
+        run: python tests/browser_checks.py
+      - name: Compare two clean wheels and check the installed package
+        run: python tools/verify_release.py

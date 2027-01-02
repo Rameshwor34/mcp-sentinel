@@ -291,7 +291,7 @@ mcp-sentinel/
 ├── eval/suites/         # Reproducible adversarial & benign MCP evaluation corpus
 ├── web/                 # Obsidian Command Center UI (Dark/Light mode)
 ├── docs/                # Architecture, Threat Model, Research Agenda & Evidence Reports
-├── tests/               # Pytest suite covering every security invariant
+├── tests/               # Pytest suite for gateway behavior and security invariants
 └── .github/workflows/   # Automated CI + RedTeam regression workflow
 ```
 
@@ -305,3 +305,19 @@ mcp-sentinel/
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+
+## Verify a release locally
+
+In a development environment with Git, Python 3.12, pip, setuptools 77+
+and wheel installed, run `python tools/verify_release.py --output dist/verified`.
+The command builds the **committed HEAD** twice from separate Git archives.
+It disables package index access, fixes build timestamps to the commit time,
+compares bytes and tests the installed wheel in an isolated Python process.
+It checks documentation links, dashboard assets, desktop entry points and
+the bundled evaluation. Omit `--output` to check without keeping a wheel.
+An existing output file is never replaced.
+
+Use the reported commit, Python and tool versions when comparing results.
+Two matching builds on one host establish local repeatability only. They
+do not authenticate the source or guarantee identical results across platforms.
