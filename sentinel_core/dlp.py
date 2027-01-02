@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Pattern, Tuple
+from typing import Any, List, Pattern, Tuple
 
 # Ordered high-precision secret and PII patterns
 SECRET_PATTERNS: List[Tuple[str, Pattern[str]]] = [
-    ("PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")),
+    (
+        "PRIVATE_KEY",
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+        ),
+    ),
     ("AWS_ACCESS_KEY", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("ANTHROPIC_KEY", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{16,}\b")),
     ("OPENAI_KEY", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}\b")),
@@ -19,48 +24,141 @@ SECRET_PATTERNS: List[Tuple[str, Pattern[str]]] = [
 ]
 
 
-def redact_string(text: str) -> Tuple[str, int, List[str]]:
-    """Redact secrets and PII from a string. Returns (redacted_text, count, matched_types)."""
-    total = 0
-    matched: List[str] = []
-    out = text
-    for label, pattern in SECRET_PATTERNS:
-        out, n = pattern.subn(f"[REDACTED:{label}]", out)
-        if n > 0:
+# Grouped or ungrouped ASCII numbers. Check each candidate before masking.
+PAN = re.compile(r"(?<![0-9])[0-9](?:[ -]?[0-9]){12,18}(?![0-9])")
+SENSITIVE = re.compile(
+    r"(?i)(api[_-]?key|secret|password|token|private[_-]?key|credential)"
+)
+
+
+class Redactor:
+    """Session-local literal vocabulary and safe placeholders for redacted fields."""
+
+    def __init__(self, terms=None, template="[REDACTED:{type}]", mask_responses=False):
+        if terms is None:
+            terms = []
+        if (
+            not isinstance(terms, list)
+            or len(terms) > 100
+            or any(
+                not isinstance(term, str) or not 2 <= len(term.strip()) <= 128
+                for term in terms
+            )
+        ):
+            raise ValueError("Expected up to 100 literal terms")
+        if (
+            not isinstance(template, str)
+            or len(template) > 64
+            or not re.fullmatch(
+                r"[A-Za-z0-9 _:\[\]<>-]*\{type\}[A-Za-z0-9 _:\[\]<>-]*", template
+            )
+            or type(mask_responses) is not bool
+        ):
+            raise ValueError("Invalid redaction settings")
+        self.template = template
+        self.mask_responses = mask_responses
+        self.terms = (
+            re.compile(
+                "|".join(
+                    re.escape(term) for term in sorted(terms, key=len, reverse=True)
+                ),
+                re.I,
+            )
+            if terms
+            else None
+        )
+
+    def label(self, kind):
+        return self.template.replace("{type}", kind)
+
+    def text(self, text):
+        from .enterprise_policy_dlp import luhn_valid
+
+        count = 0
+        matches = []
+
+        def mask_card(match):
+            nonlocal count
+            if not luhn_valid(match[0]):
+                return match[0]
+            count += 1
+            return self.label("PAN")
+
+        for label, pattern in SECRET_PATTERNS:
+            text, n = pattern.subn(self.label(label), text)
+            if n:
+                count += n
+                matches.append(label)
+        before = count
+        text = PAN.sub(mask_card, text)
+        if before != count:
+            matches.append("PAN")
+        if self.terms:
+            text, n = self.terms.subn(self.label("DICTIONARY"), text)
+            if n:
+                count += n
+                matches.append("DICTIONARY")
+        return text, count, matches
+
+    def value(self, value):
+        from .enterprise_policy_dlp import luhn_valid
+
+        if isinstance(value, str):
+            return self.text(value)
+        if type(value) is int and 10**12 <= value < 10**19 and luhn_valid(str(value)):
+            return self.label("PAN"), 1, ["PAN"]
+        if not isinstance(value, (dict, list)):
+            return value, 0, []
+        total = 0
+        labels = set()
+        output = {} if isinstance(value, dict) else []
+        for key, item in value.items() if isinstance(value, dict) else enumerate(value):
+            if (
+                isinstance(key, str)
+                and SENSITIVE.search(key)
+                and item is not None
+                and item != ""
+            ):
+                masked, n, kinds = self.label("KEY_NAME"), 1, ["KEY_NAME"]
+            else:
+                masked, n, kinds = self.value(item)
             total += n
-            matched.append(label)
-    return out, total, matched
+            labels.update(kinds)
+            if isinstance(output, list):
+                output.append(masked)
+            else:
+                output[key] = masked
+        return output, total, sorted(labels)
+
+
+DEFAULT = Redactor()
+
+
+def redact_string(text: str) -> Tuple[str, int, List[str]]:
+    return DEFAULT.text(text)
 
 
 def redact_value(value: Any) -> Tuple[Any, int, List[str]]:
-    """Recursively redact secrets/PII in JSON-compatible structures."""
-    if isinstance(value, str):
-        return redact_string(value)
-    if isinstance(value, list):
-        total = 0
-        types: List[str] = []
-        new_list = []
-        for item in value:
-            rv, c, t = redact_value(item)
-            new_list.append(rv)
-            total += c
-            types.extend(t)
-        return new_list, total, sorted(set(types))
-    if isinstance(value, dict):
-        total = 0
-        types = []
-        new_dict: Dict[str, Any] = {}
-        for k, v in value.items():
-            # Also mask sensitive env/key fields by name
-            if isinstance(v, str) and re.search(r"(?i)(api[_-]?key|secret|password|token|private[_-]?key|credential)", str(k)):
-                if len(v) > 0 and not v.startswith("[REDACTED:"):
-                    new_dict[k] = "[REDACTED:KEY_NAME]"
-                    total += 1
-                    types.append("KEY_NAME")
-                    continue
-            rv, c, t = redact_value(v)
-            new_dict[k] = rv
-            total += c
-            types.extend(t)
-        return new_dict, total, sorted(set(types))
-    return value, 0, []
+    return DEFAULT.value(value)
+
+
+def load_profile(path):
+    import json
+
+    if path is None:
+        return DEFAULT
+    with path.open("rb") as stream:
+        raw = stream.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("DLP profile too large")
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate profile field")
+        return obj
+
+    data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
+    if not isinstance(data, dict) or data.get("terms", []) is None:
+        raise ValueError("Expected DLP settings")
+    return Redactor(**data)

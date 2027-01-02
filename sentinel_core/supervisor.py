@@ -13,6 +13,7 @@ import threading
 import time
 
 from .enterprise_protocol import decode_frame
+from .dlp import DEFAULT
 from .gateway import SentinelGatewayProcessor
 from .policy import classify_tool_risk
 from .traffic import Scheduler, Job
@@ -76,6 +77,7 @@ def run(
     child_env=None,
     metadata_only=False,
     protocol_version=None,
+    redactor=DEFAULT,
 ):
     start = time.monotonic()
 
@@ -142,6 +144,7 @@ def run(
         policy=policy,
         metadata_only=metadata_only,
         protocol_version=protocol_version,
+        redactor=redactor,
     )
     scheduler = Scheduler(settings)
     frame = settings.get("frame_bytes", 1048576)

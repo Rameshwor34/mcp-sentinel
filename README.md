@@ -75,6 +75,28 @@ The stdio switches also apply with `--lifecycle`. Run `python -m cli.main eval -
 
 See the [500 enterprise requirements](docs/ENTERPRISE_ROADMAP_500.md#numbered-requirements) and [600 offline proposals](docs/ZERO_COST_IDEAS_600.md). Use `python tools/roadmap.py --roadmap enterprise --item 182` to inspect individual evidence. A named workflow test may cover only part of a proposal.
 
+### Mask sensitive values
+
+New gateway audit records mask recognized secrets, sensitive fields and
+13–19 digit card candidates that pass Luhn validation. To add literal terms
+or mask selected response content, save a private JSON profile outside the
+repository and pass `--dlp-profile privacy.json` to `proxy` or `http-proxy`.
+
+```json
+{"terms":["Project Willow","Example Holdings"],"template":"[MASKED:{type}]","mask_responses":true}
+```
+
+The profile accepts up to 100 case-insensitive literal terms of 2–128
+characters. It is loaded at startup. Requests authorized by policy still
+send their original arguments upstream. Response masking is opt-in and
+runs after inspection, so masking a suspicious instruction cannot erase
+the taint signal. It covers text and structured values under `content`,
+`structuredContent`, `contents`, `messages`, `description`, and error messages
+and data. It can change field types and affect downstream schema validation.
+It does not inspect encoded attachments or mask object keys, tool
+definitions, transport identifiers or existing logs. Test with synthetic
+data before relying on any detector.
+
 ### Verify policies with a public key
 
 Install the optional signing library with `python -m pip install ".[signing]"`.

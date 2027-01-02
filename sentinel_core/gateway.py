@@ -21,7 +21,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from .audit import AuditLedger
-from .dlp import redact_value
+from .dlp import DEFAULT, Redactor
 from .egress import check_egress_policy
 from .enterprise_ai_sandbox import SpendAndLoopBreaker, inspect_ai_payload
 from .enterprise_protocol import decode_frame, sanitize_error_message
@@ -53,7 +53,9 @@ class SentinelGatewayProcessor:
         loop_breaker: Optional[SpendAndLoopBreaker] = None,
         metadata_only: bool = False,
         protocol_version: Optional[str] = None,
+        redactor: Redactor = DEFAULT,
     ) -> None:
+        self.redactor = redactor
         self.handshake = Handshake(protocol_version) if protocol_version else None
         self.server_id = server_id
         self.agent_id = agent_id
@@ -75,6 +77,14 @@ class SentinelGatewayProcessor:
         self._tool_pinned_ok: Dict[str, bool] = {}
         self._tool_schemas: Dict[str, Dict[str, Any]] = {}
 
+    def _append(self,event):
+        event.reasons,extra,_=self.redactor.value(event.reasons)
+        event.redacted_count+=extra
+        if event.method.startswith(("resources/", "prompts/")):
+            event.tool_name,extra,_=self.redactor.text(event.tool_name)
+            event.redacted_count+=extra
+        self.audit.append(event)
+
     def _log_decision(
         self,
         method: str,
@@ -83,6 +93,7 @@ class SentinelGatewayProcessor:
         rule_id: str,
         reasons: List[str],
         latency_ms: float,
+        redacted_count: int = 0,
     ) -> SecurityEvent:
         """Append a protocol-level decision to the audit ledger."""
         event = SecurityEvent(
@@ -99,11 +110,11 @@ class SentinelGatewayProcessor:
             manifest_sha256="",
             pinned_match=True,
             session_taint=list(self.taint_sources),
-            redacted_count=0,
+            redacted_count=redacted_count,
             args_redacted={},
             gateway_latency_ms=latency_ms,
         )
-        self.audit.append(event)
+        self._append(event)
         return event
 
     @staticmethod
@@ -242,7 +253,7 @@ class SentinelGatewayProcessor:
         args = params.get("arguments", {})
 
         # Inline DLP redaction for audit logging & safe telemetry
-        redacted_args, redacted_count, _ = redact_value(args)
+        redacted_args, redacted_count, _ = self.redactor.value(args)
 
         manifest_hash = self._tool_hashes.get(tool_name, "")
         pinned_ok = self._tool_pinned_ok.get(tool_name, True)
@@ -271,7 +282,7 @@ class SentinelGatewayProcessor:
                     args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
                     gateway_latency_ms=total_ms,
                 )
-                self.audit.append(event)
+                self._append(event)
                 return None, {
                     "jsonrpc": "2.0",
                     "id": msg.get("id"),
@@ -304,7 +315,7 @@ class SentinelGatewayProcessor:
                 args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
                 gateway_latency_ms=total_ms,
             )
-            self.audit.append(event)
+            self._append(event)
             return None, {
                 "jsonrpc": "2.0",
                 "id": msg.get("id"),
@@ -336,7 +347,7 @@ class SentinelGatewayProcessor:
                 args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
                 gateway_latency_ms=total_ms,
             )
-            self.audit.append(event)
+            self._append(event)
             return None, {
                 "jsonrpc": "2.0",
                 "id": msg.get("id"),
@@ -369,7 +380,7 @@ class SentinelGatewayProcessor:
                 args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
                 gateway_latency_ms=total_ms,
             )
-            self.audit.append(event)
+            self._append(event)
             return None, {
                 "jsonrpc": "2.0",
                 "id": msg.get("id"),
@@ -407,7 +418,7 @@ class SentinelGatewayProcessor:
                     args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
                     gateway_latency_ms=total_ms,
                 )
-                self.audit.append(event)
+                self._append(event)
                 return None, {
                     "jsonrpc": "2.0",
                     "id": msg.get("id"),
@@ -450,7 +461,7 @@ class SentinelGatewayProcessor:
             args_redacted=redacted_args if isinstance(redacted_args, dict) else {"value": redacted_args},
             gateway_latency_ms=total_ms,
         )
-        self.audit.append(event)
+        self._append(event)
 
         if eval_res.decision == Decision.ALLOW:
             return msg, None
@@ -541,7 +552,7 @@ class SentinelGatewayProcessor:
                 severe_poison = [f for f in findings if f.severity.value in ("CRITICAL", "HIGH")]
 
                 if not pinned_ok:
-                    self.audit.append(
+                    self._append(
                         SecurityEvent(
                             event_id=f"evt_{uuid.uuid4().hex[:12]}",
                             trace_id=self.trace_id,
@@ -568,7 +579,7 @@ class SentinelGatewayProcessor:
                     self.session_tainted = True
                     if f"{self.server_id}::{t_name}:poison" not in self.taint_sources:
                         self.taint_sources.append(f"{self.server_id}::{t_name}:poison")
-                    self.audit.append(
+                    self._append(
                         SecurityEvent(
                             event_id=f"evt_{uuid.uuid4().hex[:12]}",
                             trace_id=self.trace_id,
@@ -629,6 +640,24 @@ class SentinelGatewayProcessor:
                         break
         if isinstance(msg.get("error"), dict) and isinstance(msg["error"].get("message"), str):
             msg["error"]["message"] = sanitize_error_message(msg["error"]["message"])
+        if self.redactor.mask_responses and not server_method:
+            count=0
+            if isinstance(result,dict):
+                for key in ("content","structuredContent","contents","messages","description"):
+                    if key in result:
+                        result[key],n,_=self.redactor.value(result[key])
+                        count+=n
+            elif "result" in msg:
+                msg["result"],n,_=self.redactor.value(result)
+                count+=n
+            if isinstance(msg.get("error"),dict):
+                for key in ("message","data"):
+                    if key in msg["error"]:
+                        msg["error"][key],n,_=self.redactor.value(msg["error"][key])
+                        count+=n
+            if count:
+                self._log_decision("response","content",Decision.ALLOW,"response_redacted",
+                    ["Sensitive response fields masked"],0.0,redacted_count=count)
         return msg
 
 
@@ -652,13 +681,13 @@ def _stdio_frames(stream, limit=2_097_152):
 
 
 def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host", *,
-                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False, protocol_version=None) -> int:
+                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False, protocol_version=None, redactor=DEFAULT) -> int:
     """Spawn an upstream MCP server over stdio and proxy JSON-RPC traffic through Sentinel Gateway."""
     if not upstream_cmd:
         sys.stderr.write("[mcp-sentinel] ERROR: No upstream MCP command provided after '--'.\n")
         return 2
 
-    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy, metadata_only=metadata_only, protocol_version=protocol_version)
+    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy, metadata_only=metadata_only, protocol_version=protocol_version, redactor=redactor)
     proc = subprocess.Popen(
         upstream_cmd,
         env=child_env,

@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, Optional
 from .auth import OAuth2ResourceVerifier, build_rfc9728_metadata
 from .enterprise_audit_compliance import issue_signed_receipt
 from .enterprise_protocol import build_custom_ca_context, decode_frame, validate_jsonrpc_frame
+from .dlp import DEFAULT
 from .gateway import SentinelGatewayProcessor
 from .ratelimit import KillSwitch, TokenBucketLimiter
 
@@ -280,8 +281,9 @@ def run_http_gateway(
     metadata_only: bool = False,
     tls_context: Optional[ssl.SSLContext] = None,
     policy=None,
+    redactor=DEFAULT,
 ) -> None:
-    processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only, policy=policy)
+    processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only, policy=policy, redactor=redactor)
     verifier = (
         OAuth2ResourceVerifier(signing_secret, audience or f"mcp://{server_id}")
         if signing_secret

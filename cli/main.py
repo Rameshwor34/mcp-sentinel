@@ -11,6 +11,7 @@ from typing import List, Optional
 
 from sentinel_core.adaptive_redteam import run_adaptive_robustness_eval
 from sentinel_core.audit import AuditLedger
+from sentinel_core.dlp import load_profile
 from sentinel_core.bundle_signing import sign_policy_bundle, verify_policy_bundle
 from sentinel_core.enterprise_ai_sandbox import inspect_ai_payload
 from sentinel_core.enterprise_audit_compliance import generate_compliance_crosswalk
@@ -122,8 +123,9 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         return 2
     try:
         policy = _proxy_policy(args)
+        redactor = load_profile(args.dlp_profile)
     except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
-        print(f"Invalid proxy policy ({type(exc).__name__})", file=sys.stderr)
+        print(f"Invalid proxy policy or DLP profile ({type(exc).__name__})", file=sys.stderr)
         return 2
     upstream = list(args.upstream)
     if upstream and upstream[0] == "--":
@@ -137,7 +139,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         try:
             settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
             with args.lifecycle.open("x", encoding="utf8") as report:
-                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy,child_env=child_env,metadata_only=args.metadata_only,protocol_version=args.protocol_version)
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy,child_env=child_env,metadata_only=args.metadata_only,protocol_version=args.protocol_version,redactor=redactor)
         except (OSError,TypeError,ValueError,AttributeError) as err:
             print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
             return 2
@@ -150,6 +152,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         child_env=child_env,
         protocol_version=args.protocol_version,
         metadata_only=args.metadata_only,
+        redactor=redactor,
         policy=policy,
         agent_id=args.agent_id,
     )
@@ -242,8 +245,9 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
             raise ValueError("Empty signing secret")
         context = upstream_context(args.upstream, args.ca_bundle, args.client_cert, args.client_key, args.tls13_only)
         policy = _proxy_policy(args)
+        redactor = load_profile(args.dlp_profile)
     except (OSError, TypeError, ValueError, OverflowError, RecursionError) as exc:
-        print(f"Invalid upstream TLS, URL, signing secret or policy configuration ({type(exc).__name__})", file=sys.stderr)
+        print(f"Invalid upstream TLS, URL, signing secret, DLP or policy configuration ({type(exc).__name__})", file=sys.stderr)
         return 2
     run_http_gateway(
         tls_context=context,
@@ -255,6 +259,7 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
         signing_secret=secret,
         audience=args.audience,
         metadata_only=args.metadata_only,
+        redactor=redactor,
     )
     return 0
 
@@ -552,6 +557,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_http.add_argument("--policy-file", type=Path, help="Load validated policy JSON before launch")
     sp_http.add_argument("--reload-policy", action="store_true", help="Validate file on each tool policy evaluation")
     for proxy in (sp_proxy,sp_http):
+        proxy.add_argument("--dlp-profile",type=Path,help="Load a local redaction dictionary and response-masking settings")
         proxy.add_argument("--policy-manifest",type=Path,help="Ed25519 manifest covering the policy file")
         proxy.add_argument("--policy-public-key",type=Path,help="Trusted Ed25519 public key PEM")
     sp_http.set_defaults(func=_cmd_http_proxy)
