@@ -77,6 +77,22 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     upstream = list(args.upstream)
     if upstream and upstream[0] == "--":
         upstream = upstream[1:]
+    if args.preflight or args.lifecycle:
+        from sentinel_core import supervisor
+        if args.preflight:
+            check = supervisor.preflight(upstream)
+            print(json.dumps(check, indent=2))
+            return 0 if check["executable"] and check["cwd"] else 2
+        try:
+            settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
+            with args.lifecycle.open("x", encoding="utf8") as report:
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control)
+        except (OSError,TypeError,ValueError,AttributeError) as err:
+            print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
+            return 2
+    if args.control or args.supervision:
+        print("Specify --lifecycle for supervised mode",file=sys.stderr)
+        return 2
     return run_stdio_proxy(
         server_id=args.server_id,
         upstream_cmd=upstream,
@@ -374,6 +390,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
     sp_proxy.add_argument("--wrapper-version", choices=["1"], help=argparse.SUPPRESS)
+    sp_proxy.add_argument("--preflight",action="store_true",help="check launcher without executing it")
+    sp_proxy.add_argument("--lifecycle",type=Path,help="use supervised mode and write a new JSONL lifecycle report")
+    sp_proxy.add_argument("--supervision",type=Path,help="supervisor settings JSON")
+    sp_proxy.add_argument("--control",type=Path,help="local pause, bookmark and drain control JSON")
     sp_proxy.add_argument("--agent-id", default="claude-host", help="Agent identity tag")
     sp_proxy.add_argument("upstream", nargs=argparse.REMAINDER, help="Upstream command after '--'")
     sp_proxy.set_defaults(func=_cmd_proxy)

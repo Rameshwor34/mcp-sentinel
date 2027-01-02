@@ -18,6 +18,8 @@ from sentinel_core import incidents
 from sentinel_core import reviewer
 from sentinel_core import contracts
 from sentinel_core import trends
+from sentinel_core import traffic
+from sentinel_core import delivery_lab
 from sentinel_core import replay_study
 from sentinel_core import workbench
 from sentinel_core import schema_examples
@@ -31,6 +33,44 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "capacity":
+        if args.example:
+            return traffic.fixture()
+        if not args.file:
+            raise ValueError("job inventory required")
+        spec = load(args.file)
+        return {
+            key: traffic.simulate(spec, config)
+            for key, config in spec["policies"].items()
+        }
+    if args.action == "deliveries":
+        if args.example:
+            return delivery_lab.fixture()
+        if not args.file:
+            raise ValueError("fixture required")
+        spec = load(args.file)
+        result = delivery_lab.exercise(
+            spec,
+            send=args.loopback,
+            previous=load(args.previous) if args.previous else None,
+            select=args.select,
+        )
+        if args.queue:
+            retry = {
+                k
+                for entries in result.get("dead_letters", {}).values()
+                for k in entries
+            }
+            remaining = [
+                r
+                for r in spec["events"]
+                if not args.loopback
+                or r["id"] in retry
+                or r["id"] not in result["selected"]
+            ]
+            with args.queue.open("x", encoding="utf8") as stream:
+                json.dump(dict(spec, events=remaining), stream, indent=2)
+        return result
     if args.action == "catalog":
         if args.accept and args.out:
             raise ValueError("save reports separately from acceptance")
@@ -282,6 +322,16 @@ def execute(args):
         )
     if args.action == "transcript":
         with args.file.open(encoding="utf-8-sig") as stream:
+            if args.playback:
+                result = transcript.lifecycle(stream)
+                transcript.playback(result, args.playback)
+                return result
+            if args.minimize:
+                target, path = args.minimize
+                rows = transcript.minimize(list(stream), int(target))
+                with Path(path).open("x", encoding="utf8") as dest:
+                    dest.writelines(rows)
+                return transcript.analyze(rows)
             report = transcript.analyze(stream)
         if args.svg:
             transcript.diagram(report, args.svg)
@@ -333,6 +383,15 @@ def run(args):
                 return 2
             if args.gate and result["introduced"]:
                 return 1
+        if args.action == "deliveries" and not args.example:
+            if (
+                result["missing"]
+                or result.get("contract_changes")
+                or result.get("dead_letters")
+                or not result.get("order_matches", True)
+                or any(r["header_differences"] for r in result.get("received", []))
+            ):
+                return 1
         if args.action == "locks" and args.frozen and result.get("changes"):
             return 1
         if args.action == "schema-review" and any(
@@ -377,6 +436,21 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    lab = command(
+        "deliveries",
+        "Preview fictional outboxes or exercise a signed dispatcher on loopback",
+    )
+    lab.add_argument("file", type=Path, nargs="?")
+    lab.add_argument("--example", action="store_true")
+    lab.add_argument("--loopback", action="store_true")
+    lab.add_argument("--previous", type=Path)
+    lab.add_argument("--select", action="append", default=[])
+    lab.add_argument("--queue", type=Path)
+    capacity = command(
+        "capacity", "Compare local scheduling policies on a saved workload"
+    )
+    capacity.add_argument("file", type=Path, nargs="?")
+    capacity.add_argument("--example", action="store_true")
     catalog = command(
         "catalog", "Stage complete tool catalogs and review versioned native pins"
     )
@@ -538,6 +612,12 @@ def register(sub):
     trace = command("transcript", "Inspect a saved MCP JSONL session")
     trace.add_argument("file", type=Path)
     trace.add_argument("--svg", type=Path, help="create sequence diagram")
+    trace.add_argument("--minimize", nargs=2, metavar=("LINE", "NEW_JSONL"))
+    trace.add_argument(
+        "--playback",
+        type=Path,
+        help="input is a lifecycle log, write HTML timing animation",
+    )
     diff = command(
         "manifest-diff",
         "Compare two or more tools/list snapshots in chronological order",

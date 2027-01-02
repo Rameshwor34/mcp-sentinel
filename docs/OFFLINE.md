@@ -289,3 +289,38 @@ python -m cli.main locks --schema
 Use --platform for separate overlay entries, --history repeatedly in chronological order for first occurrence, --budget for serialized size warnings, and --upgrade with --base and --write for a separate v2 copy. Legacy entries keep their prior digests until refreshed. Regenerate from source for full v2 coverage. Frozen drift returns 1. Historical and extension metadata are retained during updates and may contain sensitive fields. Inspect the masked category counts and use --fixture for a minimal reproduction.
 
 For items 101â€“120 add --examples, --html tree.html or --corpus calls.json to schema-review. The corpus is an array such as `[{"name":"lookup","arguments":{"query":"demo"}}]`. Validation failure returns 1. Recursive references, oneOf overlap and nullable fields appear in the report. Generated calls are suggestions for supported constraints. The bounded example checker reports unsupported keywords and never invokes tools or retrieves external schemas.
+
+## Supervised gateway and load experiments
+
+Items 121â€“180 include an opt-in supervised stdio process. Use only trusted local child commands. First verify the launcher and inspect environment key names without starting anything.
+
+```powershell
+python -m cli.main proxy --server-id demo --preflight -- python demo_server.py
+python -m cli.main proxy --server-id demo --lifecycle session.jsonl --supervision schedule.json --control state.json -- python demo_server.py
+python -m cli.main transcript session.jsonl --playback replay.html
+python -m cli.main capacity --example --out load.json
+python -m cli.main capacity load.json
+```
+
+Example schedule.json
+
+```json
+{"ready_ms":30000,"idle_ms":60000,"partial_ms":5000,"write_ms":5000,"drain_ms":5000,"deadline_ms":30000,"frame_bytes":1048576,"queue_bytes":1048576,"concurrency":4,"tools":{"lookup":2},"interactive":["confirm"],"reserve":1,"per_second":8,"quiet_hours":[0,1],"warnings":32,"restarts":0}
+```
+
+Write `{"mode":"pause","bookmark":"maintenance"}` to state.json to hold queued tool calls. Use run to resume and drain to finish queued work and close the upstream input. Intake is bounded. The lifecycle file records environment names, warning fingerprints, process IDs, counts, outstanding request identifiers and operator bookmarks. Keep it private. Readiness requires an initialize reply. An optional restart budget applies only to immediate failures before intake opens. Forwarded operations are never automatically retried. Queue deadlines cover waiting and policy evaluation, not upstream execution. The write timeout monitors the child input pipe. Slow readers on the host output side can still block the proxy. Each supervised process handles a single host identity. Multi-session scheduling and retry estimates are available in the capacity simulator.
+
+For synthetic message transcripts use --minimize LINE NEW_JSONL to keep initialization, a selected request and response, and related progress notifications. This copies selected raw lines. Do not use real secrets. Pagination and capability warnings operate on recorded frames and do not modify live traffic.
+
+## Loopback connector laboratory
+
+Items 441â€“460 use fictional webhook payloads. The outbox and queue files preserve fixture bodies. Use only synthetic data.
+
+```powershell
+python -m cli.main deliveries --example --out sample.json
+python -m cli.main deliveries sample.json --out plan.json
+python -m cli.main deliveries sample.json --previous plan.json --loopback --queue pending.json
+python -m cli.main deliveries pending.json
+```
+
+Edit mapping from destination field to fictional event key, required field names, destination labels and response sequences in the sample. Destinations are diagram labels. The transport connects only to a temporary local HTTP listener. The literal disconnect simulates an interrupted response. A response sequence defaults to success once exhausted. Expected_order optionally asserts successful delivery order. Repeat --select to exercise specific IDs. Queue exports retain unselected and failed entries. Batch sizing is a preview. The dispatcher delivers individual signed messages.
