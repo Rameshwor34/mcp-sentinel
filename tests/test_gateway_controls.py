@@ -76,6 +76,7 @@ def test_child_environment(tmp_path, supervised):
     if supervised:
         cmd.extend(["--lifecycle", str(tmp_path / "report")])
     code = """import json,sys,os
+print("private-stderr-marker",file=sys.stderr,flush=True)
 for line in sys.stdin:
     msg=json.loads(line)
     if msg["method"]=="initialize":
@@ -108,6 +109,11 @@ for line in sys.stdin:
         finally:
             timer.cancel()
     assert proc.returncode == 0, err
+    assert "private-stderr-marker" not in out + err
+    if supervised:
+        report = (tmp_path / "report").read_text(encoding="utf8")
+        assert "DEMO_OK" in report and "DEMO_PRIVATE" not in report
+        assert "private-stderr-marker" not in report
     assert json.loads(out)["result"] == dict(
         value="yes", hidden=True, note="private-marker"
     )
@@ -142,3 +148,41 @@ def test_asr_gate(monkeypatch):
     monkeypatch.setattr("cli.main.run_evaluation_suite", evaluate)
     for limit, expected in [("nan", 2), ("0", 1), ("0.00001", 0), ("1.2", 2)]:
         assert main(["eval", "--json", "--fail-over-asr", limit]) == expected
+
+
+@pytest.mark.parametrize("failure", ["child_start_failed", "child_exit_failed", "child_shutdown_timeout"])
+def test_private_child_failures(tmp_path, failure):
+    from cli.desktop import read_events, rule_guide
+
+    marker = "private-command-marker"
+    commands = {
+        "child_start_failed": [str(tmp_path / marker)],
+        "child_exit_failed": [sys.executable, "-c", "import sys;print(sys.argv[1],file=sys.stderr);sys.exit(3)", marker],
+        "child_shutdown_timeout": [sys.executable, "-c", "import time; time.sleep(30)", marker],
+    }
+    path = tmp_path / "audit.db"
+    proc = subprocess.run(
+        [sys.executable, "-m", "cli.main", "proxy", "--server-id", "desk", "--", *commands[failure]],
+        env=dict(os.environ, MCP_SENTINEL_DB=str(path)),
+        input="", capture_output=True, text=True, timeout=15,
+    )
+    assert proc.returncode == (3 if failure == "child_exit_failed" else 2)
+    assert not proc.stdout and marker not in proc.stderr and "Traceback" not in proc.stderr
+    rows, limited = read_events(path)
+    assert not limited and len(rows) == 1
+    assert rows[0]["rule_id"] == failure
+    assert rows[0]["event_id"] in proc.stderr
+    assert rule_guide(failure) != rule_guide("")
+    ledger = AuditLedger(path)
+    assert ledger.verify_chain().valid
+    assert marker not in json.dumps(ledger.list_events())
+
+
+def test_clean_preflight(monkeypatch, capsys):
+    monkeypatch.setenv("DEMO_OK", "sensitive-value")
+    monkeypatch.setenv("DEMO_PRIVATE", "hidden")
+    assert main(["proxy", "--server-id", "local", "--preflight", "--clean-env",
+                 "--pass-env", "DEMO_OK", "--", sys.executable]) == 0
+    raw = capsys.readouterr().out
+    assert "DEMO_OK" in json.loads(raw)["inherited"]
+    assert "DEMO_PRIVATE" not in raw and "sensitive-value" not in raw

@@ -729,14 +729,26 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
         return 2
 
     processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy, metadata_only=metadata_only, protocol_version=protocol_version, redactor=redactor)
-    proc = subprocess.Popen(
-        upstream_cmd,
-        env=child_env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=sys.stderr,
-        text=False,
-    )
+    def child_failure(rule, message):
+        event = processor._log_decision(
+            "gateway/process", "stdio", Decision.DENY, rule, [message], 0.0,
+        )
+        sys.stderr.write(f"[mcp-sentinel] {message} (event {event.event_id})\n")
+
+    try:
+        proc = subprocess.Popen(
+            upstream_cmd,
+            env=child_env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            # Raw diagnostics can include keys, paths and tool arguments.
+            # Supervised mode offers bounded diagnostic fingerprints.
+            stderr=subprocess.DEVNULL,
+            text=False,
+        )
+    except (OSError, ValueError):
+        child_failure("child_start_failed", "Could not launch local MCP server")
+        return 2
 
     child_lock = threading.Lock()
     host_lock = threading.Lock()
@@ -774,6 +786,7 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
     reader.start()
 
     assert proc.stdin is not None
+    forced = False
     try:
         for msg in _stdio_frames(sys.stdin.buffer):
             if msg is None:
@@ -784,10 +797,25 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
                 host(json.dumps(err))
             elif fwd is not None:
                 upstream(json.dumps(fwd))
+    except BrokenPipeError:
+        pass
     finally:
         with child_lock:
-            if proc.stdin:
+            try:
                 proc.stdin.close()
-        proc.wait(timeout=5)
+            except BrokenPipeError:
+                pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            # TimeoutExpired includes the full child argv. Keep it private.
+            forced = True
+            proc.kill()
+            proc.wait()
         reader.join(timeout=2)
+    if forced:
+        child_failure("child_shutdown_timeout", "Stopped unresponsive local MCP server")
+        return 2
+    if proc.returncode:
+        child_failure("child_exit_failed", "Local MCP server exited unsuccessfully")
     return proc.returncode or 0

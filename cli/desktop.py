@@ -38,6 +38,18 @@ RULE_GUIDES = {
         "Request key missing or invalid",
         "Send one Idempotency-Key header with 8 to 128 approved characters. Reuse the original key for retries.",
     ),
+    "child_start_failed": (
+        "Local server could not start",
+        "Run proxy --preflight with the same command and environment options. Check the executable path and permissions.",
+    ),
+    "child_exit_failed": (
+        "Local server exited unexpectedly",
+        "Check required environment variables and the server exit code. Use --lifecycle with a new file for a supervised run.",
+    ),
+    "child_shutdown_timeout": (
+        "Local server stopped after timeout",
+        "The child stayed open after input ended. Check for pending writes before restarting the server.",
+    ),
     "upstream_diagnostics_blocked": (
         "Failure details withheld",
         "The upstream reported an error. Sentinel blocked its diagnostic content. Check the event time and trace with the server owner before repeating the operation.",

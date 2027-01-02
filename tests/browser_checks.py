@@ -516,13 +516,15 @@ def site_check(browser, url):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.go_back()
     page.locator('a[href="alerts.html"]').click()
-    assert page.locator("details").count() == 7
+    assert page.locator("details").count() == 10
     page.locator("#review").check()
     assert page.locator("details:visible").count() == 1
     page.locator("details:visible summary").click()
     assert page.locator("li:visible").count() == 2
     page.locator("#deny").check()
-    assert page.locator("details:visible").count() == 6
+    assert page.locator("details:visible").count() == 9
+    page.get_by_text("Local server could not start").click()
+    assert page.get_by_text("Run proxy --preflight", exact=False).is_visible()
     page.get_by_text("Failure details withheld").click()
     assert page.get_by_text("The upstream reported an error.", exact=False).is_visible()
     page.get_by_text("Upstream timed out").click()

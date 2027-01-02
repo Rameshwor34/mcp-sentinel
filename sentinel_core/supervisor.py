@@ -18,11 +18,11 @@ from .gateway import SentinelGatewayProcessor
 from .traffic import Scheduler, Job
 
 
-def preflight(command):
+def preflight(command, child_env=None):
     return dict(
         executable=bool(command and shutil.which(command[0])),
         cwd=Path.cwd().is_dir(),
-        inherited=sorted(os.environ),
+        inherited=sorted(os.environ if child_env is None else child_env),
     )
 
 
@@ -133,7 +133,7 @@ def run(
         emit("spawn", pid=proc.pid)
         return proc
 
-    check = preflight(command)
+    check = preflight(command, child_env)
     emit("preflight", **check)
     if not check["executable"] or not check["cwd"]:
         return 2

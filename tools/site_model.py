@@ -166,12 +166,12 @@ def alert_example():
         + ["upstream_circuit_open"] * 3
         + ["tainted_sink_hitl"] * 2
         + ["tool_manifest_required", "upstream_response_unavailable", "upstream_timeout"]
-        + ["upstream_diagnostics_blocked"]
+        + ["upstream_diagnostics_blocked", "child_start_failed", "child_exit_failed", "child_shutdown_timeout"]
     ):
         rows.append(
             dict(
                 server_id="docs",
-                tool_name="write_document" if n < 9 else "read_document",
+                tool_name="stdio" if rule.startswith("child_") else ("write_document" if n < 9 else "read_document"),
                 ts=f"2026-01-01T10:{n:02d}:00Z",
                 event_id=f"demo-{n}",
                 trace_id=f"session-{n // 3}",

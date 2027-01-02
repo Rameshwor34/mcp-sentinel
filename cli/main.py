@@ -133,7 +133,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     if args.preflight or args.lifecycle:
         from sentinel_core import supervisor
         if args.preflight:
-            check = supervisor.preflight(upstream)
+            check = supervisor.preflight(upstream, child_env)
             print(json.dumps(check, indent=2))
             return 0 if check["executable"] and check["cwd"] else 2
         try:
