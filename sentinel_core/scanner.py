@@ -143,14 +143,14 @@ def parse_mcp_config(config_path: Path, source_client: str = "custom") -> List[S
     return results
 
 
-def scan_server_config(cfg: ServerConfig) -> List[Finding]:
+def scan_server_config(cfg: ServerConfig, only_rule: str | None = None) -> List[Finding]:
     """Inspect a discovered MCP server configuration for risky posture & exposed secrets."""
     findings: List[Finding] = []
 
     # 1. Plaintext secrets inside mcp.json env block
     for env_key, env_val in cfg.env.items():
         for label, pattern in SECRET_PATTERNS:
-            if label == "EMAIL":
+            if label == "EMAIL" or only_rule not in (None, f"CONFIG_SECRET_{label}"):
                 continue
             if pattern.search(env_val):
                 findings.append(
@@ -169,7 +169,7 @@ def scan_server_config(cfg: ServerConfig) -> List[Finding]:
                 )
 
     # 2. Direct shell wrapper execution
-    if cfg.command and Path(cfg.command).name.lower() in DANGEROUS_COMMANDS:
+    if only_rule in (None, "CONFIG_SHELL_EXEC") and cfg.command and Path(cfg.command).name.lower() in DANGEROUS_COMMANDS:
         findings.append(
             Finding(
                 rule_id="CONFIG_SHELL_EXEC",
@@ -187,7 +187,7 @@ def scan_server_config(cfg: ServerConfig) -> List[Finding]:
 
     # 3. Unpinned npx -y / remote HTTP without TLS
     joined = f"{cfg.command or ''} {' '.join(cfg.args)}".lower()
-    if "npx" in joined and "-y" in joined and not re.search(r"@[0-9]+\.[0-9]+\.[0-9]+", joined):
+    if only_rule in (None, "CONFIG_UNPINNED_NPX") and "npx" in joined and "-y" in joined and not re.search(r"@[0-9]+\.[0-9]+\.[0-9]+", joined):
         findings.append(
             Finding(
                 rule_id="CONFIG_UNPINNED_NPX",
@@ -203,7 +203,7 @@ def scan_server_config(cfg: ServerConfig) -> List[Finding]:
             )
         )
 
-    if cfg.url and cfg.url.startswith("http://") and not any(
+    if only_rule in (None, "CONFIG_INSECURE_HTTP") and cfg.url and cfg.url.startswith("http://") and not any(
         h in cfg.url for h in ("localhost", "127.0.0.1", "[::1]")
     ):
         findings.append(

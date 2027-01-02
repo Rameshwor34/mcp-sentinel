@@ -285,6 +285,9 @@ def execute(args):
             label=args.label,
             previous=load(args.previous) if args.previous else None,
         )
+        if args.html:
+            with args.html.open("x", encoding="utf8") as stream:
+                stream.write(lineage.diagram(result))
         if args.evidence:
             with args.evidence.open("x", encoding="utf8") as stream:
                 json.dump(
@@ -297,6 +300,12 @@ def execute(args):
                 )
         return result
     if args.action == "mask":
+        if args.review:
+            if args.demo or args.export or not args.file:
+                raise ValueError("review requires a fixture file only")
+            return export_mask.review_channels(
+                load(args.file), load(args.policy) if args.policy else None
+            )
         if args.demo and (args.file or args.policy):
             raise ValueError("synthetic preview accepts no external data")
         if not args.demo and not args.file:
@@ -427,10 +436,14 @@ def execute(args):
 
 
 def exit_status(args, result):
+    if args.action == "mask" and args.review and not result["passed"]:
+        return 1
     if args.action == "review" and not args.glossary:
         if result["errors"]:
             return 2
-        if args.gate and result["introduced"]:
+        if any(not r["passed"] for r in result["regressions"]) or (
+            args.gate and result["introduced"]
+        ):
             return 1
     if args.action == "deliveries" and not args.example:
         if (
@@ -684,11 +697,17 @@ def register(sub):
     flow.add_argument("--depth", type=int, default=50)
     flow.add_argument("--label")
     flow.add_argument("--previous", type=Path)
+    flow.add_argument("--html", type=Path)
     flow.add_argument("--evidence", type=Path)
     mask = command(
         "mask", "Inspect a JSON artifact and optionally export a masked copy"
     )
     mask.add_argument("file", type=Path, nargs="?")
+    mask.add_argument(
+        "--review",
+        action="store_true",
+        help="check synthetic per-channel masking expectations",
+    )
     mask.add_argument("--policy", type=Path, help="masking settings JSON")
     mask.add_argument(
         "--demo", action="store_true", help="show synthetic input and masked output"

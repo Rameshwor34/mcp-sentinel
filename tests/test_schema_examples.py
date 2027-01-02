@@ -72,3 +72,24 @@ def test_minimal():
         ]
         == 0
     )
+
+
+def test_boundary_values():
+    fields = {
+        "text": dict(type="string", minLength=1, maxLength=4),
+        "list": dict(
+            type="array", items=dict(type="boolean"), minItems=2, maxItems=1000000
+        ),
+        "count": dict(type="integer", minimum=-1.5, maximum=2.9),
+    }
+    data = analyze({"tools": [dict(name="test", inputSchema=dict(properties=fields))]})
+    bounds = data["samples"]["test"]["bounds"]
+    assert [r.get("example") for r in bounds] == [
+        "x",
+        "xxxx",
+        [False, False],
+        None,
+        -1,
+        2,
+    ]
+    assert bounds[3]["skipped"]

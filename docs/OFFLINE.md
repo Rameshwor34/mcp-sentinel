@@ -309,3 +309,23 @@ For items 461–480 run manual --guide for a guided command preview, manual --do
 Use scan --config - --json to read an isolated config from standard input. The JSON severity gate honors --fail-on-high. The newer report commands support --fields for top-level fields, --table with --width, --pager on interactive input, --quiet to suppress successful output, --progress-log, --timing, --origins and --reproduce. Output is plain text by default. Progress and timings go to standard error. The reproduction command displays a template with private values omitted. Use --profile-file options.json --profile-name brief with settings such as `{"brief":{"table":true,"width":72,"fields":["summary"]}}`. Command arguments override display defaults. Choose fields present in the selected report.
 
 For items 561–600 see the [workshop](LEARNING.md). Use rehearse --seed 42 --registry seeds.db --out baseline.json to store fixture provenance and baseline measurements. Compare with --previous baseline.json and --ratio 1.5 on the same machine and repeat count. Machine load affects these diagnostic comparisons. The check exercises components locally and measures Python allocations. Run the full test suite separately with `python -m pytest -q`.
+
+### Review and export regressions
+
+Each exception in `review --settings` can include a `rule` and a synthetic server
+entry under `fixture`. For example, use `"rule":"CONFIG_SHELL_EXEC","fixture":{"command":"demo"}`
+alongside the reason and expiry. An unexpected match returns exit code 1 even
+when the finding is suppressed. The report omits the fixture body. Similarity
+checks stop after 20,000 pairs and skip names longer than 256 characters.
+Check `comparison_truncated` before treating the name list as complete.
+
+Run `sentinel mask fixtures.json --review` with a list such as
+`[{"channel":"headers","sample":{"Cookie":"fictional"},"expected_mask":true}]`.
+Use audit, dashboard, file, console, headers, connector or sdk as the channel.
+A mismatch exits 1. Coverage describes the supplied samples run through the
+export masker. Test live integrations separately.
+
+With `schema-review --examples`, each bound includes a validated field example,
+a validation error or a reason for skipping it. The generated boundary values
+share a 256 KiB JSON budget. Use `lineage flow.json --html flow.html` to follow
+links between visible events. Each mutually reachable group appears once.

@@ -186,9 +186,41 @@ def sample(schema, nodes, depth=0, budget=None):
     return False if kind == "boolean" else None
 
 
+def boundary(schema, key, nodes, remaining):
+    limit = schema[key]
+    if remaining[0] <= 0:
+        return {"skipped": "boundary output limit"}
+    try:
+        if key.endswith("Length"):
+            if not 0 <= limit <= 4096:
+                raise ValueError("string limit")
+            value = "x" * limit
+        elif key.endswith("Items"):
+            if not 0 <= limit <= 32:
+                raise ValueError("array limit")
+            value = sample(
+                {"type": "array", "minItems": limit, "items": schema.get("items", {})},
+                nodes,
+            )
+        else:
+            value = limit
+            if schema.get("type") == "integer":
+                value = math.ceil(limit) if key == "minimum" else math.floor(limit)
+        errors = validate(value, schema, nodes)
+        if errors:
+            return {"errors": errors}
+        remaining[0] -= len(json.dumps(value))
+        if remaining[0] < 0:
+            raise ValueError("boundary output limit")
+        return {"example": value}
+    except ValueError as exc:
+        return {"skipped": str(exc)}
+
+
 def analyze(snapshot, corpus=()):
     tools = index(snapshot)
     samples = {}
+    remaining = [262144]
     validations = []
     for name, tool in tools.items():
         root = tool.get("inputSchema", {})
@@ -236,7 +268,14 @@ def analyze(snapshot, corpus=()):
                 "maxItems",
             ):
                 if k in s:
-                    bounds.append(dict(field=p, limit=k, value=s[k]))
+                    bounds.append(
+                        dict(
+                            field=p,
+                            limit=k,
+                            value=s[k],
+                            **boundary(s, k, nodes, remaining),
+                        )
+                    )
             for key in ("oneOf", "anyOf"):
                 if key in s:
                     for branch in s[key]:
