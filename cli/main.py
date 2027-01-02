@@ -95,8 +95,14 @@ def _proxy_policy(args):
     from sentinel_core.policy import load_policy, ReloadingPolicy
     if args.reload_policy and not args.policy_file:
         raise ValueError("--reload-policy requires --policy-file")
+    loader = load_policy
+    if args.policy_manifest or args.policy_public_key:
+        from sentinel_core.signed_policy import VerifiedLoader
+        if not (args.policy_file and args.policy_manifest and args.policy_public_key):
+            raise ValueError("Incomplete signed policy settings")
+        loader = VerifiedLoader(args.policy_manifest, args.policy_public_key)
     if args.policy_file:
-        return ReloadingPolicy(args.policy_file) if args.reload_policy else load_policy(args.policy_file)
+        return ReloadingPolicy(args.policy_file,loader) if args.reload_policy else loader(args.policy_file)
     return None
 
 
@@ -319,19 +325,37 @@ def _cmd_redteam_fuzz(args: argparse.Namespace) -> int:
 
 
 def _cmd_bundle_sign(args: argparse.Namespace) -> int:
-    manifest = sign_policy_bundle(Path(args.dir), args.secret, version=args.version)
-    out = json.dumps(manifest, indent=2)
-    if args.out:
-        Path(args.out).write_text(out, encoding="utf-8")
-        print(f"Signed bundle manifest written to {args.out}")
-    else:
-        print(out)
+    from sentinel_core import signed_policy
+    folder = Path(args.dir)
+    try:
+        if args.out and Path(args.out).suffix in (".json", ".rego") and Path(args.out).resolve().is_relative_to(folder.resolve()):
+            raise ValueError("Bundle output would change its own contents")
+        manifest = (signed_policy.sign(folder,args.private_key,args.version) if args.private_key
+                    else sign_policy_bundle(folder, args.secret, version=args.version))
+        out = json.dumps(manifest, indent=2)
+        if args.out:
+            with Path(args.out).open("x",encoding="utf8") as stream:
+                stream.write(out)
+            print(f"Signed bundle manifest written to {args.out}")
+        else:
+            print(out)
+    except (OSError,ValueError,TypeError,RecursionError,OverflowError):
+        print("Cannot sign bundle. Check files, key, signing extra and output path.",file=sys.stderr)
+        return 2
     return 0
 
 
 def _cmd_bundle_verify(args: argparse.Namespace) -> int:
-    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
-    ok, reason = verify_policy_bundle(Path(args.dir), manifest, args.secret)
+    from sentinel_core import signed_policy
+    try:
+        if args.public_key:
+            ok=signed_policy.verify(Path(args.dir), Path(args.manifest),args.public_key)
+            reason="ok" if ok else "policy_content_drift_detected"
+        else:
+            manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+            ok, reason = verify_policy_bundle(Path(args.dir), manifest, args.secret)
+    except (OSError,ValueError,TypeError,AttributeError,RecursionError,OverflowError):
+        ok,reason=False,"bundle_verification_failed"
     print(json.dumps({"valid": ok, "reason": reason}))
     return 0 if ok else 1
 
@@ -527,6 +551,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp_http.add_argument("--tls13-only", action="store_true", help="Require TLS 1.3 to the upstream")
     sp_http.add_argument("--policy-file", type=Path, help="Load validated policy JSON before launch")
     sp_http.add_argument("--reload-policy", action="store_true", help="Validate file on each tool policy evaluation")
+    for proxy in (sp_proxy,sp_http):
+        proxy.add_argument("--policy-manifest",type=Path,help="Ed25519 manifest covering the policy file")
+        proxy.add_argument("--policy-public-key",type=Path,help="Trusted Ed25519 public key PEM")
     sp_http.set_defaults(func=_cmd_http_proxy)
 
     sp_gov = sub.add_parser("gov", help="Export governance evidence & compliance mapping bundle")
@@ -562,7 +589,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_bs = sub.add_parser("bundle-sign", help="Cryptographically sign a policy bundle directory")
     sp_bs.add_argument("--dir", default="policies")
-    sp_bs.add_argument("--secret", required=True)
+    signer = sp_bs.add_mutually_exclusive_group(required=True)
+    signer.add_argument("--secret")
+    signer.add_argument("--private-key",type=Path,help="Ed25519 private key PEM (signing extra)")
     sp_bs.add_argument("--version", default="1.0.0")
     sp_bs.add_argument("--out", default=None)
     sp_bs.set_defaults(func=_cmd_bundle_sign)
@@ -570,7 +599,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp_bv = sub.add_parser("bundle-verify", help="Verify a signed policy bundle manifest")
     sp_bv.add_argument("--dir", default="policies")
     sp_bv.add_argument("--manifest", required=True)
-    sp_bv.add_argument("--secret", required=True)
+    verifier = sp_bv.add_mutually_exclusive_group(required=True)
+    verifier.add_argument("--secret")
+    verifier.add_argument("--public-key",type=Path,help="Trusted Ed25519 public key PEM (signing extra)")
     sp_bv.set_defaults(func=_cmd_bundle_verify)
 
     sp_ot = sub.add_parser("export-otel", help="Export audit events as OpenTelemetry OTLP/JSON")

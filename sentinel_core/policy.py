@@ -303,6 +303,10 @@ def policy_from_mapping(data):
 
 def load_policy(path):
     """Reject ambiguous or incomplete launch profiles before spawning a server."""
+    return parse_policy(path.read_text(encoding="utf-8-sig"))
+
+
+def parse_policy(text):
     import json
 
     def unique(pairs):
@@ -311,7 +315,7 @@ def load_policy(path):
             raise ValueError("duplicate policy setting")
         return result
 
-    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    data = json.loads(text, object_pairs_hook=unique)
     if not isinstance(data, dict) or "default_allow_tools" not in data:
         raise ValueError("explicit default required")
     return policy_from_mapping(data)
@@ -320,15 +324,16 @@ def load_policy(path):
 class ReloadingPolicy(PolicyEngine):
     """Use an independent validated policy snapshot for each decision."""
 
-    def __init__(self, path):
+    def __init__(self, path, loader=load_policy):
+        self.loader = loader
         self.path = path.absolute()
-        super().__init__(load_policy(self.path).config)
+        super().__init__(self.loader(self.path).config)
 
     def evaluate_tool_call(self, server_id, tool_name, args, pinned_match=True,
                            session_tainted=False, taint_sources=None):
         start = time.perf_counter()
         try:
-            engine = load_policy(self.path)
+            engine = self.loader(self.path)
         except (OSError, TypeError, ValueError, OverflowError, RecursionError):
             return PolicyEvaluation(
                 decision=Decision.DENY,
@@ -342,14 +347,14 @@ class ReloadingPolicy(PolicyEngine):
 
     def filter_roots(self, roots):
         try:
-            return load_policy(self.path).filter_roots(roots)
+            return self.loader(self.path).filter_roots(roots)
         except (OSError, TypeError, ValueError, OverflowError, RecursionError):
             return []
 
     def evaluate_resource_read(self, uri):
         start = time.perf_counter()
         try:
-            engine = load_policy(self.path)
+            engine = self.loader(self.path)
         except (OSError, TypeError, ValueError, OverflowError, RecursionError):
             return PolicyEvaluation(
                 decision=Decision.DENY, rule_id="policy_unavailable",
@@ -361,7 +366,7 @@ class ReloadingPolicy(PolicyEngine):
     def evaluate_sampling_request(self, server_id, params):
         start = time.perf_counter()
         try:
-            engine = load_policy(self.path)
+            engine = self.loader(self.path)
         except (OSError, TypeError, ValueError, OverflowError, RecursionError):
             return PolicyEvaluation(
                 decision=Decision.DENY, rule_id="policy_unavailable",
@@ -373,7 +378,7 @@ class ReloadingPolicy(PolicyEngine):
     def evaluate_elicitation(self, message):
         start = time.perf_counter()
         try:
-            engine = load_policy(self.path)
+            engine = self.loader(self.path)
         except (OSError, TypeError, ValueError, OverflowError, RecursionError):
             return PolicyEvaluation(
                 decision=Decision.DENY, rule_id="policy_unavailable",

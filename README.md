@@ -75,6 +75,38 @@ The stdio switches also apply with `--lifecycle`. Run `python -m cli.main eval -
 
 See the [500 enterprise requirements](docs/ENTERPRISE_ROADMAP_500.md#numbered-requirements) and [600 offline proposals](docs/ZERO_COST_IDEAS_600.md). Use `python tools/roadmap.py --roadmap enterprise --item 182` to inspect individual evidence. A named workflow test may cover only part of a proposal.
 
+### Verify policies with a public key
+
+Install the optional signing library with `python -m pip install ".[signing]"`.
+The core has no required third-party runtime dependencies. This example uses
+OpenSSL on a trusted signing machine. Keep the unencrypted private PEM in a
+protected location outside both the policy directory and version control.
+Use a new filename for each key and distribute the public key independently.
+
+```sh
+openssl genpkey -algorithm ED25519 -out signer.pem
+openssl pkey -in signer.pem -pubout -out trusted.pem
+sentinel bundle-sign --dir rules --private-key signer.pem --version 1.0.0 --out release.json
+```
+
+On the gateway, use the trusted public key and the signed manifest. The
+example assumes a top-level `rules/active.json` containing a valid policy.
+
+```sh
+sentinel bundle-verify --dir rules --public-key trusted.pem --manifest release.json
+sentinel proxy --server-id notes --policy-file rules/active.json --policy-public-key trusted.pem --policy-manifest release.json --reload-policy -- python notes.py
+```
+
+Directory verification checks every included JSON and Rego file. Signing
+rejects symbolic links. Each file and the detached manifest must fit within
+4 MiB. At runtime both `proxy` and `http-proxy` verify the signature and
+digest of the selected top-level JSON before parsing those exact bytes.
+With reloading enabled, missing or inconsistent files deny policy checks
+until a valid pair is present. The trusted key is fixed at launch. Restart to
+rotate it. Signed versions are descriptive and do not prevent rollback.
+Use distinct keys for different trust domains. Keep the manifest outside
+the signed directory. Signing Rego files does not activate a Rego runtime.
+
 ### Authenticate an HTTPS upstream
 
 ```sh

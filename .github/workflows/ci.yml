@@ -14,8 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest
-        run: python -m pip install --upgrade pip pytest
+      - name: Install tests and optional signing support
+        run: python -m pip install --upgrade pip pytest "cryptography>=43.0"
       - name: Check tracked MCP configs and manifests
         run: python -m cli.main repo-check
       - name: Run unit & security invariant tests
