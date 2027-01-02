@@ -214,3 +214,27 @@ with SentinelClient() as client, deadline(5), correlation("local-review"):
 Use `from_config` with a JSON file containing base_url and timeout. Pass credentials separately. Optional before and after callbacks receive masked request metadata. Use `async_call("health")` for a single request in an asyncio worker. The shared deadline limits remaining socket timeout and checks elapsed time after return. It cannot forcibly cancel a running transport. Set record=True to keep masked responses keyed by request path and call save with a new local path. Review fixtures for unrecognized sensitive data before sharing.
 
 The events API accepts limit from 1 to 500 and an exclusive before sequence number. An intermediate page looks like `{"events":[{"seq":2}],"next_before":2}`. The final page can return `{"events":[{"seq":1}],"next_before":null}`. An empty page has events set to an empty array. Both clients accept an omitted final cursor. Bad pagination returns HTTP 400 with error invalid_page. Readiness failures return 503 with ready false and either audit status or error. An unknown route returns 404 with an error field. SDK TransportError covers HTTP and connection failures. ValidationError covers invalid shapes and arguments.
+
+## Reproducible replay
+
+For items 221â€“240 start with a fictional comparison. The strict candidate deliberately exceeds the zero-denial budget and returns 1.
+
+```powershell
+python -m cli.main study --example --out candidates.json
+python -m cli.main study candidates.json --save-expected expected.json --out comparison.json
+python -m cli.main study candidates.json --golden expected.json --checkpoint state.json
+```
+
+For historical runs use `--events` with the JSON array from audit list. Remove the synthetic list from the settings if it is unwanted. Each candidates entry accepts PolicyConfig fields. The optional settings tools, from (inclusive ISO time), until (exclusive ISO time), exclude (event ID to reason), sample, seed, weights (tool to nonnegative weight), slice_hours and checkpoint_every select the study. Sampling preserves at least one representative per observed decision. Reuse only trusted checkpoints from identical inputs and software. Start a fresh checkpoint when the evaluator changes. Reports include event references, policy settings and outcomes. Review redacted inputs before relying on replay since omitted values can change the decision. Within budget, lower weighted change ranks first. A changed expected outcome also returns 1.
+
+## Behavior and metrics
+
+For items 381â€“420 choose an investigate report, audit list array or generated example.
+
+```powershell
+python -m cli.main trends --example --out observations.json
+python -m cli.main trends observations.json --out baseline.json
+python -m cli.main trends observations.json --previous baseline.json --freeze --hours 24 --unit s
+```
+
+A local config file accepted by --config can contain `{"minimum":5,"threshold":3,"utc_offset_minutes":60,"series_limit":100,"objective":{"latency_ms":100,"success_pct":99}}`. Optional exclude pairs are half-open ISO maintenance intervals. Roles map tool names to groups and feedback maps event IDs to reviewer classifications. When present, args_bytes, error and counter provide size, error streak and restart information. Missing optional data cannot establish whether errors occurred. Trace IDs approximate sessions. Profiles use median and scaled median absolute deviation. Frozen comparisons retain prior reference profiles. The reset preview lists those profiles without modifying them. Agent counters are bounded. Exact cardinality counts, session analysis and the input array still require memory proportional to the data. The artifact size estimate covers serialized aggregates, not total process memory.

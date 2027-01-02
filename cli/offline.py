@@ -17,6 +17,8 @@ from sentinel_core import lineage
 from sentinel_core import incidents
 from sentinel_core import reviewer
 from sentinel_core import contracts
+from sentinel_core import trends
+from sentinel_core import replay_study
 from sentinel_core.governance import ApprovalQueue
 
 
@@ -26,6 +28,35 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "study":
+        if args.example:
+            return replay_study.example()
+        if not args.settings:
+            raise ValueError("settings required")
+        rows = load(args.events) if args.events else []
+        result = replay_study.study(
+            rows,
+            load(args.settings),
+            args.checkpoint,
+            load(args.golden) if args.golden else None,
+        )
+        if args.save_expected:
+            with args.save_expected.open("x", encoding="utf8") as stream:
+                json.dump(result["expected"], stream, indent=2)
+        return result
+    if args.action == "trends":
+        if args.example:
+            return trends.fixture()
+        if not args.file or (args.freeze and not args.previous):
+            raise ValueError("input and frozen reference required")
+        return trends.report(
+            load(args.file),
+            load(args.config) if args.config else None,
+            load(args.previous) if args.previous else None,
+            window=args.hours,
+            unit=args.unit,
+            freeze=args.freeze,
+        )
     if args.action == "contract":
         spec = load(args.spec)
         result = contracts.inspect(
@@ -218,6 +249,8 @@ def run(args):
                 return 2
             if args.gate and result["introduced"]:
                 return 1
+        if args.action == "study" and not args.example and not result["passed"]:
+            return 1
         if args.action == "lineage" and not args.example:
             if result["missing"] or result["truncated"]:
                 return 2
@@ -249,6 +282,26 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    study = command(
+        "study", "Compare local policy candidates on historical or synthetic tool calls"
+    )
+    study.add_argument("settings", nargs="?", type=Path)
+    study.add_argument("--events", type=Path, help="audit list JSON array")
+    study.add_argument("--example", action="store_true")
+    study.add_argument("--checkpoint", type=Path)
+    study.add_argument("--golden", type=Path)
+    study.add_argument("--save-expected", type=Path)
+    trend = command(
+        "trends",
+        "Analyze behavior, compare latency baselines and rehearse thresholds locally",
+    )
+    trend.add_argument("file", nargs="?", type=Path)
+    trend.add_argument("--example", action="store_true")
+    trend.add_argument("--previous", type=Path)
+    trend.add_argument("--freeze", action="store_true")
+    trend.add_argument("--hours", type=float)
+    trend.add_argument("--unit", choices=["s", "ms"], default="ms")
+    trend.add_argument("--config", type=Path)
     contract = command(
         "contract",
         "Compare local API definitions, preview requests and generate reference files",
