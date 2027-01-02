@@ -212,7 +212,20 @@ def latency_example():
     return render(rows, demo=True)
 
 
+def mix_example():
+    from sentinel_core.usage import render
+
+    rows = [
+        dict(server_id=server, decision=decision)
+        for server, totals in [("Finance", (78, 18, 4)), ("Docs", (185, 3, 12)), ("Search", (50, 0, 0))]
+        for decision, count in zip(("ALLOW", "DENY", "REQUIRE_HITL"), totals)
+        for _ in range(count)
+    ]
+    return render(rows, demo=True)
+
+
 if __name__ == "__main__":
+    (ROOT / "site" / "decisions.html").write_text(mix_example(), encoding="utf8")
     (ROOT / "site" / "latency.html").write_text(latency_example(), encoding="utf8")
     (ROOT / "site" / "alerts.html").write_text(alert_example(), encoding="utf8")
     (ROOT / "site" / "example.js").write_text(render(), encoding="utf8")

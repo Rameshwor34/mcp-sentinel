@@ -414,6 +414,7 @@ class Viewer:
         tk.Label(checks, textvariable=self.verify_label, bg=bg, fg=fg).pack(
             side="left", padx=10
         )
+        ttk.Button(checks, text="Decision mix", command=self.save_mix).pack(side="right", padx=6)
         ttk.Button(checks, text="Latency map", command=self.save_latency).pack(
             side="right"
         )
@@ -845,14 +846,21 @@ class Viewer:
         return window
 
     def save_latency(self):
-        from tkinter import filedialog
         from sentinel_core.latency_report import render
+        self.save_report(render, "latency map")
+
+    def save_mix(self):
+        from sentinel_core.usage import render
+        self.save_report(render, "decision mix")
+
+    def save_report(self, render, label):
+        from tkinter import filedialog
 
         if not self.filtered:
             self.info.set("No events selected.")
             return
         name = filedialog.asksaveasfilename(
-            title="Save latency map with server names",
+            title=f"Save {label} with server names",
             defaultextension=".html",
             confirmoverwrite=False,
         )
@@ -864,7 +872,7 @@ class Viewer:
                 self.info.set("Choose an unused filename in a writable folder.")
             else:
                 self.info.set(
-                    "Open the HTML map locally. Review server names before sharing."
+                    "Open the HTML report locally. Review server names before sharing."
                 )
 
     def save_groups(self):

@@ -488,6 +488,10 @@ def site_check(browser, url):
             expected,
         ]
         assert page.locator(".launch [aria-pressed=true]").count() == 1
+    page.locator('a[href="decisions.html"]').click()
+    page.locator("summary").first.click()
+    assert page.locator("details[open] b").all_text_contents() == ["78", "18", "4", "0"]
+    page.go_back()
     page.locator('a[href="latency.html"]').click()
     assert page.locator(".f1:visible b").nth(1).inner_text() == "300,000"
     page.locator("#v2").check()

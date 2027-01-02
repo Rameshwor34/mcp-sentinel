@@ -401,6 +401,22 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_usage(args):
+    import sqlite3
+    from sentinel_core.usage import usage, csv_report
+
+    try:
+        rows = usage(args.source, args.catalog)
+        if args.csv:
+            sys.stdout.write(csv_report(rows).replace("\r\n", "\n"))
+        else:
+            print(json.dumps(rows, indent=2))
+    except (sqlite3.Error, OSError, TypeError, ValueError, RecursionError):
+        print("Invalid ledger or usage catalog.", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _cmd_log_forecast(args):
     import sqlite3
     from cli.desktop import read_events
@@ -726,6 +742,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
+    sp_usage = sub.add_parser("usage", help="Report tool decisions and optional internal allocations by server")
+    sp_usage.add_argument("source", type=Path, help="SQLite audit ledger")
+    sp_usage.add_argument("--catalog", type=Path)
+    sp_usage.add_argument("--csv", action="store_true")
+    sp_usage.set_defaults(func=_cmd_usage)
+
     sp_forecast = sub.add_parser("log-forecast", help="Estimate uncompressed metadata JSONL volume offline")
     sp_forecast.add_argument("source", type=Path, help="SQLite ledger or desktop snapshot")
     sp_forecast.add_argument("--daily-events", type=int, required=True)

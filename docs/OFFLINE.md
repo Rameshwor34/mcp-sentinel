@@ -528,3 +528,18 @@ IDs, child pipe status and host writer status. The optional restart window
 - Approval receipts include elapsed review time, deferred time and active time. Deferred time covers pauses and clarification requests until a resume or refresh.
 - Run `sentinel deliveries --example --profile slack --out demo.json` for a fictional card. Other templates include teams, splunk, datadog, pagerduty and generic. `sentinel deliveries demo.json --loopback` uses a private listener and a local test envelope. This checks the bundled formatters and retry flow. External services are never contacted.
 - Select **Save offline report** in the execution inspector to produce a script-free HTML table of visible columns and selected rows. Exported identifiers can be sensitive.
+
+## Server adoption and internal cost allocation
+
+Run `sentinel usage audit.db` to count all recorded tools/call decisions per server in a local SQLite ledger. Add `--catalog units.json --csv` for spreadsheet output including idle catalog entries. A sample units.json follows.
+
+```json
+{
+  "docs": {"unit": "Engineering"},
+  "finance": {"unit": "Operations", "micro_usd_per_allow": 50}
+}
+```
+
+Keys match server IDs exactly. Group by unit and sum micro_usd for internal estimates. The optional rate is a nonnegative integer in millionths of a dollar per ALLOW and defaults to zero. No payment or network request occurs. An authorization does not confirm delivery. Repeated records count separately. Distinct nonempty agent IDs are counted within each server, so adding agent counts can double-count people or services. Unmapped servers have a blank unit. Review server and unit names before sharing. CSV prefixes potentially active spreadsheet cells with an apostrophe. Use JSON for exact names.
+
+Desktop **Decision mix** saves an expandable HTML report of all event types in the current filtered selection. The viewer reads up to 5,000 rows and labels partial sources. Open the report locally without a web server.

@@ -588,6 +588,16 @@ def enterprise():
             "test_circuit_recovery",
         ),
         (
+            424,
+            ["cli/main.py", "sentinel_core/usage.py"],
+            "test_catalog_usage",
+        ),
+        (
+            482,
+            ["cli/main.py", "sentinel_core/usage.py"],
+            "test_usage_allocation",
+        ),
+        (
             316,
             ["cli/main.py", "sentinel_core/latency_report.py"],
             "test_log_forecast",
@@ -749,6 +759,8 @@ def enterprise():
             "test_support_bundle_privacy": "tests/test_ui_auth.py",
             "test_delivery_controls": "tests/test_http_isolation.py",
             "test_circuit_recovery": "tests/test_http_isolation.py",
+            "test_catalog_usage": "tests/test_desktop.py",
+            "test_usage_allocation": "tests/test_desktop.py",
             "test_log_forecast": "tests/test_desktop.py",
             "test_latency_budget": "tests/test_desktop.py",
             "test_latency_heatmap": "tests/test_desktop.py",

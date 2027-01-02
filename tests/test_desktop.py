@@ -109,6 +109,9 @@ def test_window(tmp_path, monkeypatch):
         assert len(viewer.filtered) == 8
         viewer.tree.selection_set("0")
         window = viewer.show_trace()
+        output = tmp_path / "mix.html"
+        viewer.save_mix()
+        assert "8 events across" in output.read_text(encoding="utf8")
         output = tmp_path / "latency.html"
         viewer.save_latency()
         assert "8 measurements" in output.read_text(encoding="utf8")
@@ -357,3 +360,43 @@ def test_log_forecast(tmp_path, capsys):
         ("--usd-per-gb", "nan"),
     ]:
         assert main(cmd + [flag, value]) == 2
+
+
+def test_catalog_usage(tmp_path, capsys):
+    from cli.main import main
+    from sentinel_core.usage import render
+    from tools.site_model import ROOT, mix_example
+
+    assert (ROOT / "site/decisions.html").read_text(encoding="utf8") == mix_example()
+    assert "&lt;b&gt;" in render([dict(server_id="<b>", decision="unknown")])
+    db = tmp_path / "ledger.db"
+    ledger(db)
+    before = db.read_bytes()
+    catalog = tmp_path / "units.json"
+    catalog.write_text('{"unused":{"unit":"Ops"}}')
+    assert main(["usage", str(db), "--catalog", str(catalog)]) == 0
+    raw = capsys.readouterr().out
+    assert "secret" not in raw and '"agent"' not in raw
+    active, idle = json.loads(raw)
+    assert active == dict(server_id="server", calls=2, agents=1, allowed=1,
+                          denied=1, review=0, other=0, unit="", mapped=False, micro_usd=0)
+    assert idle["mapped"] and idle["calls"] == 0
+    assert db.read_bytes() == before
+
+
+def test_usage_allocation(tmp_path, capsys):
+    import csv
+    from cli.main import main
+
+    db = tmp_path / "ledger.db"
+    ledger(db)
+    catalog = tmp_path / "units.json"
+    cmd = ["usage", str(db), "--catalog", str(catalog), "--csv"]
+    catalog.write_text('{"server":{"unit":" =Sales, US","micro_usd_per_allow":50}}')
+    assert main(cmd) == 0
+    row, = csv.DictReader(capsys.readouterr().out.splitlines())
+    assert row["unit"] == "' =Sales, US" and row["micro_usd"] == "50"
+    for bad in ['{"unit":"a","unit":"b"}', '{"unit":"x","micro_usd_per_allow":-1}', '{}']:
+        catalog.write_text('{"server":' + bad + '}')
+        assert main(cmd) == 2
+        assert not capsys.readouterr().out
