@@ -588,6 +588,11 @@ def enterprise():
             "test_circuit_recovery",
         ),
         (
+            325,
+            ["cli/main.py", "sentinel_core/audit_monitor.py", "cli/desktop.py"],
+            "test_daily_integrity",
+        ),
+        (
             424,
             ["cli/main.py", "sentinel_core/usage.py"],
             "test_catalog_usage",
@@ -759,6 +764,7 @@ def enterprise():
             "test_support_bundle_privacy": "tests/test_ui_auth.py",
             "test_delivery_controls": "tests/test_http_isolation.py",
             "test_circuit_recovery": "tests/test_http_isolation.py",
+            "test_daily_integrity": "tests/test_desktop.py",
             "test_catalog_usage": "tests/test_desktop.py",
             "test_usage_allocation": "tests/test_desktop.py",
             "test_log_forecast": "tests/test_desktop.py",

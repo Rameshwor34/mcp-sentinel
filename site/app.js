@@ -55,6 +55,7 @@ if(typeof document!=="undefined"){
   document.querySelectorAll("[data-stage]").forEach(b=>b.onclick=()=>selectStage(b));
   const installBase=el("install").textContent.split("\n").slice(0,-1);
   const launches={
+    monitor:["sentinel audit-monitor audit.db --daily","Replace audit.db with your ledger path. Keep this process open to compare each check with the previous verified history. Restarting resets the baseline. Omit --daily for one check."],
     web:["sentinel ui",el("launch-help").textContent],
     desktop:["sentinel-desktop --demo","Requires Python with Tk and a graphical desktop. Select an event and press Enter to review its trace or save a printable report. Use Open file for your own ledger."],
     cli:["sentinel learn","Follow the exercises in your terminal using fictional data. Run sentinel --help to explore other commands."]

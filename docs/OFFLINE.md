@@ -543,3 +543,11 @@ Run `sentinel usage audit.db` to count all recorded tools/call decisions per ser
 Keys match server IDs exactly. Group by unit and sum micro_usd for internal estimates. The optional rate is a nonnegative integer in millionths of a dollar per ALLOW and defaults to zero. No payment or network request occurs. An authorization does not confirm delivery. Repeated records count separately. Distinct nonempty agent IDs are counted within each server, so adding agent counts can double-count people or services. Unmapped servers have a blank unit. Review server and unit names before sharing. CSV prefixes potentially active spreadsheet cells with an apostrophe. Use JSON for exact names.
 
 Desktop **Decision mix** saves an expandable HTML report of all event types in the current filtered selection. The viewer reads up to 5,000 rows and labels partial sources. Open the report locally without a web server.
+
+## Monitor an existing SQLite audit ledger
+
+Run `sentinel audit-monitor audit.db --minimum-free 1073741824` for a read-only chain check and a 1 GiB free-space threshold. Each check prints one JSON line. Exit codes are 0 for healthy, 1 for broken, empty, unavailable or low space, and 2 for invalid options. Free space refers to the ledger volume. The default threshold is zero.
+
+Add `--daily` to keep the foreground process running. It checks immediately and waits 24 hours after each check. Monitor the healthy field on stdout for alerts. Ctrl+C stops the process. No system service is installed.
+
+The daily process remembers the last intact nonempty chain length and final hash in memory. The desktop Verify ledger button keeps a separate baseline per opened path during the session. A shorter chain or a different hash at that position reports changed history. Investigate unexpected changes against an independently retained backup. Restarts reset the baseline. Initial checks cannot establish completeness or identify prior truncation. A quiet ledger may be intact even when a gateway has stopped reporting.

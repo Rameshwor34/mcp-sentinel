@@ -400,3 +400,41 @@ def test_usage_allocation(tmp_path, capsys):
         catalog.write_text('{"server":' + bad + '}')
         assert main(cmd) == 2
         assert not capsys.readouterr().out
+
+
+def test_daily_integrity(tmp_path, monkeypatch, capsys):
+    import sqlite3
+    from contextlib import closing
+    from cli.main import main
+    from sentinel_core import audit_monitor
+    from cli.desktop import verification_label
+
+    path = tmp_path / "events.db"
+    cmd = ["audit-monitor", str(path)]
+    assert main(cmd) == 1 and not path.exists()
+    assert json.loads(capsys.readouterr().out)["status"] == "unavailable"
+    ledger(path)
+    before = path.read_bytes()
+    assert main(cmd) == 0
+    assert json.loads(capsys.readouterr().out)["healthy"]
+    assert main(cmd + ["--minimum-free", str(2**62)]) == 1
+    assert json.loads(capsys.readouterr().out)["low_space"]
+    assert before == path.read_bytes()
+    sleeps = []
+
+    def advance(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("delete from security_events where seq=2")
+                db.commit()
+        elif len(sleeps) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(audit_monitor.time, "sleep", advance)
+    assert main(cmd + ["--daily"]) == 130
+    reports = list(map(json.loads, capsys.readouterr().out.splitlines()))
+    assert sleeps == [86400] * 3
+    assert [r["status"] for r in reports] == ["intact", "history_changed", "history_changed"]
+    assert "History changed" in verification_label(reports[1])
+    assert "secret" not in str(reports)

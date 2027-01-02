@@ -12,7 +12,7 @@ from queue import SimpleQueue
 from threading import Thread
 from collections import Counter
 
-from sentinel_core.audit import AuditLedger
+from sentinel_core.audit_monitor import inspect as inspect_ledger
 
 from sentinel_core.archive_review import reader, timestamp
 
@@ -176,14 +176,18 @@ def _read_events(path):
     return clean, limited or len(rows) > LIMIT, ledger, demo
 
 
-def verify_readonly(path):
-    with reader(path) as db:
-        result = AuditLedger.verify_connection(db)
-    if not result.valid:
-        return f"Broken chain at index {result.broken_at_index}"
-    if not result.total_events:
+def verification_label(report):
+    if report["status"] == "history_changed":
+        return "History changed since last check"
+    if report["status"] == "broken":
+        return f"Broken chain at index {report['broken_index']}"
+    if not report["events"]:
         return "Empty ledger"
-    return f"Chain intact across {result.total_events:,} events"
+    return f"Chain intact across {report['events']:,} events"
+
+
+def verify_readonly(path):
+    return verification_label(inspect_ledger(path)[0])
 
 
 def trace_rows(rows, trace):
@@ -320,6 +324,7 @@ class Viewer:
         self.limited = False
         self.generation = 0
         self.verifying = False
+        self.checkpoints = {}
         self.sort = None
         self.desc = False
         root.title("MCP Sentinel | Event viewer")
@@ -720,6 +725,7 @@ class Viewer:
         if self.verifying or not self.path or not self.ledger:
             return
         generation, path = self.generation, self.path
+        previous = self.checkpoints.get(path)
         self.verifying = True
         self.verify_label.set("Checking all ledger entries...")
         self.verify_button.configure(state="disabled")
@@ -727,7 +733,8 @@ class Viewer:
 
         def worker():
             try:
-                queue.put(verify_readonly(path))
+                report, checkpoint = inspect_ledger(path, previous)
+                queue.put((verification_label(report), checkpoint))
             except (
                 OSError,
                 ValueError,
@@ -738,7 +745,7 @@ class Viewer:
                 OverflowError,
                 sqlite3.Error,
             ):
-                queue.put("Could not verify this ledger.")
+                queue.put(("Could not verify this ledger.", None))
 
         def poll():
             if queue.empty():
@@ -748,7 +755,10 @@ class Viewer:
             if self.ledger:
                 self.verify_button.configure(state="normal")
             if generation == self.generation:
-                self.verify_label.set(queue.get())
+                message, checkpoint = queue.get()
+                if checkpoint:
+                    self.checkpoints[path] = checkpoint
+                self.verify_label.set(message)
 
         Thread(target=worker, daemon=True).start()
         self.root.after(50, poll)

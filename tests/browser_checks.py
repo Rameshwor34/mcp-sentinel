@@ -476,6 +476,7 @@ def site_check(browser, url):
         page.locator(f'[data-stage="{i}"]').click()
         assert page.locator("#command").inner_text().startswith("sentinel " + cmd)
     for mode, expected in [
+        ("monitor", "sentinel audit-monitor audit.db --daily"),
         ("desktop", "sentinel-desktop --demo"),
         ("cli", "sentinel learn"),
         ("web", "sentinel ui"),

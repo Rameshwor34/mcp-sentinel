@@ -742,6 +742,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
+    from sentinel_core.audit_monitor import monitor
+    sp_monitor = sub.add_parser("audit-monitor", help="Check ledger continuity and available space")
+    sp_monitor.add_argument("source", type=Path)
+    sp_monitor.add_argument("--daily", action="store_true", help="Repeat every 24 hours until interrupted")
+    sp_monitor.add_argument("--minimum-free", type=int, default=0, help="Required free bytes on ledger volume")
+    sp_monitor.set_defaults(func=monitor)
+
     sp_usage = sub.add_parser("usage", help="Report tool decisions and optional internal allocations by server")
     sp_usage.add_argument("source", type=Path, help="SQLite audit ledger")
     sp_usage.add_argument("--catalog", type=Path)
