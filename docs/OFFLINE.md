@@ -1,6 +1,6 @@
 # Offline inspection
 
-Run from the repository root with Python 3.12. All four commands accept `--out NEW.json` instead of printing the report. Existing output files are never replaced. Exit 0 means report generation succeeded, so inspect the report for findings. Invalid command inputs or output errors return 2.
+Run from the repository root with Python 3.12. Report commands accept `--out NEW.json` instead of printing the report. Existing output files are never replaced. Exit 0 means report generation succeeded, so inspect the report for findings. Invalid command inputs or output errors return 2.
 
 ## Profile inventory
 
@@ -41,56 +41,11 @@ The implementation uses [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.txt) f
 
 ## Roadmap coverage
 
-The [600 proposals](ZERO_COST_IDEAS_600.md) remain a backlog. This first increment addresses discovery (1â€“20), selected manifest and schema review items (63â€“67, 72â€“73, 78â€“79, 104â€“108, 112â€“117, 120), and saved transcript diagnostics (122â€“123, 141â€“148, 150â€“151, 155â€“157, 159â€“160). Runtime enforcement and dashboard work are separate. See [tests](../tests/test_offline.py) for exercised behavior.
-
-## Audit and SQLite archives
-
-Use trusted local copies with their SQLite sidecar files where applicable. SQLite opens the source in read-only mode. A rehearsal needs temporary disk space for a full copy. Integrity checks concern SQLite structure. Use `audit verify` separately for ledger verification.
-
-```powershell
-python -m cli.main storage-review archive.db --baseline older.db --rehearse --minimum-free 104857600
-python -m cli.main investigate archive.db --anchor 2025-05-01T01:05:00Z --neighbors 3 --gap 90
-python -m cli.main investigate archive.db --case case.json --handoff references.json
-```
-
-A case file may contain `{"filters":{"decision":"DENY"},"bookmarks":["evt-1"],"notes":"local only","questions":["Which rule applied?"]}`. Store it in a private case folder. Filter keys are trace_id, agent_id, server_id, tool_name, decision, rule_id and method. The handoff includes only event references and the supplied questions. Review questions for sensitive text yourself. Gaps and clock regressions use sequence order within the selected rows. Monthly sizes estimate JSONL exports of those rows. SQLite object sizes require the optional built-in dbstat table.
-
-## Graph exploration
-
-```powershell
-python -m cli.main explore --start agent:quant_alpha --target tool:submit_order --graphml example.graphml
-python -m cli.main explore --fixture graph.txt --relation Uses
-```
-
-Use `--file` for SentinelGraph JSON or save these lines as graph.txt.
-
-```text
-node a Tool "File viewer"
-node b Tool "Folder viewer"
-node k Credential
-edge a Uses k
-edge b Uses k
-```
-
-Use `--previous` for a snapshot comparison, `--hops` for the undirected neighborhood radius and repeated `--relation` flags to select edges. Routes follow edge direction and stop at five alternatives or 10,000 expansions. The report flags truncated searches. The upstream list includes all reachable predecessors.
-
-These commands address portions of roadmap items 301â€“306, 308â€“315, 318, 320â€“321, 323, 329â€“330, 334â€“335, 337, 341â€“344, 346â€“351, 355â€“356 and 358â€“360.
-
-## Evaluation reports
-
-```powershell
-python -m cli.main eval --profile --report run1.json
-python -m cli.main eval --profile --report run2.json
-python -m cli.main eval-diff run1.json run2.json
-python -m cli.main eval --shard 1 2
-python -m cli.main eval --shard 2 2
-```
-
-Reports include per-category scores, expected allow/block counts and Wilson intervals. Check denominators before interpreting scores. Shards select cases by position starting at one. Run the complete suite for release thresholds. Comparisons assume stable case IDs. Changed outcomes across identical inputs warrant investigation, while deliberate policy edits may also explain a change. Timings are nanoseconds accumulated across profiled runs. This expands items 563â€“569, 572â€“573 and 579.
+Use the [numbered roadmap](ZERO_COST_IDEAS_600.md) to find the original requirements. The sections below describe supported workflows, commands and limitations.
 
 ## Configuration review and migration
 
-For roadmap 21â€“40, run a local review with masked config evidence. Scope is the selected server configs and config detectors. Use tool manifests separately for tool-level checks.
+For roadmap 21–40, run a local review with masked config evidence. Scope is the selected server configs and config detectors. Use tool manifests separately for tool-level checks.
 
 ```powershell
 python -m cli.main review --glossary
@@ -107,7 +62,7 @@ Example review.json using a finding ID from baseline.json
 
 The expiration date is the first local date when a finding returns. A gate returns 1 for newly active findings and 2 for incomplete input. Compare identical file, server and detector scopes. The notebook reports which dismissed IDs still match. Reports include server names, declared permissions, environment key names, reviewer text and paths. Avoid secrets in those fields.
 
-For roadmap 41â€“60, preview changes on disposable copies first. Only apply a trusted preview with the same input arguments. Use an installed Python environment containing Sentinel when launching outside the source checkout.
+For roadmap 41–60, preview changes on disposable copies first. Only apply a trusted preview with the same input arguments. Use an installed Python environment containing Sentinel when launching outside the source checkout.
 
 ```powershell
 python -m cli.main migrate --echo
@@ -122,7 +77,7 @@ Each replacement is atomic per file. A group of files is preflighted together bu
 
 ## Local masking and lineage
 
-For items 261â€“280 the mask command checks a local JSON document. It prints aggregate diagnostics and placeholder samples. Only demo mode prints the original fictional document.
+For items 261–280 the mask command checks a local JSON document. It prints aggregate diagnostics and placeholder samples. Only demo mode prints the original fictional document.
 
 ```powershell
 python -m cli.main mask --demo
@@ -131,7 +86,7 @@ python -m cli.main mask report.json --policy policy.json --export sanitized.json
 
 A policy such as `{"style":"alias","budget":10,"fields":{"/client/id":"fixed"},"headers":["Content-Type"]}` assigns per-report pseudonyms, retains at most ten masked samples, and hides a chosen field using a fixed token. Other supported styles are category and fixed. Header names are case-insensitive. Secrets identified by key are masked even if their header is listed. Embedded JSON must occupy a complete string. Text patterns have limited coverage. Inspect the result before sharing it. This is a separate artifact inspector and leaves runtime gateway behavior unchanged.
 
-For items 281â€“300, use field-level transfer metadata with a unique event ID for each field observation.
+For items 281–300, use field-level transfer metadata with a unique event ID for each field observation.
 
 ```powershell
 python -m cli.main lineage --example --out flow.json
@@ -144,7 +99,7 @@ Each event inherits the union of parent labels plus its own labels, except categ
 
 ## Approval review
 
-Items 241â€“260 use the local approval queue. Practice with a dedicated new database.
+Items 241–260 use the local approval queue. Practice with a dedicated new database.
 
 ```powershell
 python -m cli.main reviews training.db --training
@@ -176,7 +131,7 @@ This records decisions locally. It does not execute a tool or authenticate revie
 
 ## Incident response
 
-Items 421â€“440 use a local SQLite case database. Use `--exercise` consistently for simulations. The exercise namespace is separate from live records. Start from the rows of an investigate report.
+Items 421–440 use a local SQLite case database. Use `--exercise` consistently for simulations. The exercise namespace is separate from live records. Start from the rows of an investigate report.
 
 ```powershell
 python -m cli.main incidents cases.db --exercise --alerts audit.json --change create.json
@@ -192,7 +147,7 @@ Other actions include id, version and actor. Use `{"id":"CASE_ID","version":1,"a
 
 ## SDK sessions and API contracts
 
-For items 521â€“560 run the fictional Python client or generate an offline reference.
+For items 521–560 run the fictional Python client or generate an offline reference.
 
 ```powershell
 python -m sdks.python.mcp_sentinel_sdk
@@ -217,7 +172,7 @@ The events API accepts limit from 1 to 500 and an exclusive before sequence numb
 
 ## Reproducible replay
 
-For items 221â€“240 start with a fictional comparison. The strict candidate deliberately exceeds the zero-denial budget and returns 1.
+For items 221–240 start with a fictional comparison. The strict candidate deliberately exceeds the zero-denial budget and returns 1.
 
 ```powershell
 python -m cli.main study --example --out candidates.json
@@ -229,7 +184,7 @@ For historical runs use `--events` with the JSON array from audit list. Remove t
 
 ## Behavior and metrics
 
-For items 381â€“420 choose an investigate report, audit list array or generated example.
+For items 381–420 choose an investigate report, audit list array or generated example.
 
 ```powershell
 python -m cli.main trends --example --out observations.json
@@ -241,7 +196,7 @@ A local config file accepted by --config can contain `{"minimum":5,"threshold":3
 
 ## Policy design lab
 
-Roadmap 181â€“220 uses a local JSON design format. It never installs a policy or changes the live gateway. The existing PolicyConfig study command is the runtime simulator. This design lab checks first-match draft rules and compares wildcard matching to a compiled inventory expansion over the included scenarios.
+Roadmap 181–220 uses a local JSON design format. It never installs a policy or changes the live gateway. The existing PolicyConfig study command is the runtime simulator. This design lab checks first-match draft rules and compares wildcard matching to a compiled inventory expansion over the included scenarios.
 
 ```powershell
 python -m cli.main design --example --out demo.json
@@ -257,7 +212,7 @@ Rules have a unique id, an effect (ALLOW, DENY or REQUIRE_HITL), a tool glob, op
 
 Run `python -m cli.main ui`, then open the loopback address it prints. The interface scripts and translation file are served from the same origin under the existing content security policy. No CDN is required.
 
-For items 481â€“520 press Ctrl+K (Cmd+K on macOS) or select Find a view. The inspector displays the latest 500 events, refreshed every ten seconds while the page is visible. Pause retains the newest page in memory and counts unseen IDs in that page. Use audit exports for longer histories. Snapshot mode suspends live polling and replaces only the event selection and its overview count. Other panels retain the preceding workspace data. Snapshot exports contain identifiers. They exclude call arguments and results. Treat them as private.
+For items 481–520 press Ctrl+K (Cmd+K on macOS) or select Find a view. The inspector displays the latest 500 events, refreshed every ten seconds while the page is visible. Pause retains the newest page in memory and counts unseen IDs in that page. Use audit exports for longer histories. Snapshot mode suspends live polling and replaces only the event selection and its overview count. Other panels retain the preceding workspace data. Snapshot exports contain identifiers. They exclude call arguments and results. Treat them as private.
 
 Use View options for width, density, text spacing, start view and language previews. Selected columns and preferences are browser-local. The inspector height is resizable. Reset view leaves the source records alone. Filters and event sorting are temporary. Graph nodes support left/right navigation and up/down neighbor selection. The browser contrast and target-size check is a diagnostic aid. The editable web/labels.json catalog covers navigation and common controls. Data and explanatory text remain in English.
 
@@ -265,7 +220,7 @@ Optional browser regression tests use a locally available Playwright Python pack
 
 ## Catalog acceptance, locks and schema examples
 
-For items 61â€“80 start with a disposable database. Provide tools, optional resources (keyed by uri), and optional prompts (keyed by name) in a single snapshot.
+For items 61–80 start with a disposable database. Provide tools, optional resources (keyed by uri), and optional prompts (keyed by name) in a single snapshot.
 
 ```powershell
 python -m cli.main catalog trial.db --server local --stage server.json
@@ -275,7 +230,7 @@ python -m cli.main catalog trial.db --server local --tool lookup --field /proper
 
 Stage and review one server at a time. Acceptance updates native tool pins in the selected database. Existing pins for absent tools remain in place. Output schemas, annotations, resources and prompt changes are tracked in the version history. They do not expand the native gateway's hash inputs. Rehearsal compares restored native pins against the current catalog. Catalogs and comments may contain sensitive metadata.
 
-For items 81â€“100 use the portable lock command. Paths resolve in lexical order, with the first definition winning. Within a file the servers map precedes mcpServers.
+For items 81–100 use the portable lock command. Paths resolve in lexical order, with the first definition winning. Within a file the servers map precedes mcpServers.
 
 ```powershell
 python -m cli.main locks a.json b.json --root . --write base.lock
@@ -288,11 +243,11 @@ python -m cli.main locks --schema
 
 Use --platform for separate overlay entries, --history repeatedly in chronological order for first occurrence, --budget for serialized size warnings, and --upgrade with --base and --write for a separate v2 copy. Legacy entries keep their prior digests until refreshed. Regenerate from source for full v2 coverage. Frozen drift returns 1. Historical and extension metadata are retained during updates and may contain sensitive fields. Inspect the masked category counts and use --fixture for a minimal reproduction.
 
-For items 101â€“120 add --examples, --html tree.html or --corpus calls.json to schema-review. The corpus is an array such as `[{"name":"lookup","arguments":{"query":"demo"}}]`. Validation failure returns 1. Recursive references, oneOf overlap and nullable fields appear in the report. Generated calls are suggestions for supported constraints. The bounded example checker reports unsupported keywords and never invokes tools or retrieves external schemas.
+For items 101–120 add --examples, --html tree.html or --corpus calls.json to schema-review. The corpus is an array such as `[{"name":"lookup","arguments":{"query":"demo"}}]`. Validation failure returns 1. Recursive references, oneOf overlap and nullable fields appear in the report. Generated calls are suggestions for supported constraints. The bounded example checker reports unsupported keywords and never invokes tools or retrieves external schemas.
 
 ## Supervised gateway and load experiments
 
-Items 121â€“180 include an opt-in supervised stdio process. Use only trusted local child commands. First verify the launcher and inspect environment key names without starting anything.
+Items 121–180 include an opt-in supervised stdio process. Use only trusted local child commands. First verify the launcher and inspect environment key names without starting anything.
 
 ```powershell
 python -m cli.main proxy --server-id demo --preflight -- python demo_server.py
@@ -314,7 +269,7 @@ For synthetic message transcripts use --minimize LINE NEW_JSONL to keep initiali
 
 ## Loopback connector laboratory
 
-Items 441â€“460 use fictional webhook payloads. The outbox and queue files preserve fixture bodies. Use only synthetic data.
+Items 441–460 use fictional webhook payloads. The outbox and queue files preserve fixture bodies. Use only synthetic data.
 
 ```powershell
 python -m cli.main deliveries --example --out sample.json
@@ -327,7 +282,7 @@ Edit mapping from destination field to fictional event key, required field names
 
 ## Maintenance and graph planning
 
-For items 301â€“340 add --folder NEW_FOLDER to investigate. Open timeline.html to select values and remove active filters. The folder also contains an event reference index and a case.json sidecar for private notes and bookmarks. Files include identifiers. Store them privately.
+For items 301–340 add --folder NEW_FOLDER to investigate. Open timeline.html to select values and remove active filters. The folder also contains an event reference index and a case.json sidecar for private notes and bookmarks. Files include identifiers. Store them privately.
 
 ```powershell
 python -m cli.main maintenance archive.db --verify --progress --history checks.db --dry-run
@@ -337,7 +292,7 @@ python -m cli.main maintenance --benchmark 100
 
 Use a separate history database. The forecast linearly extrapolates observed file size changes. Short intervals may give misleading estimates. The dry run rehearses native schema initializers on a temporary copy only. The compatibility check expects Sentinel user_version 0. Explicit --checkpoint performs a passive WAL checkpoint on the supplied database and can write pages. Backup schedules run in the foreground with a delay in seconds between copies. Use count zero to list local copies only. Snapshots contain all original records. The disposable benchmark measures insert, lock acquisition and commit durations on this machine.
 
-For items 341â€“380 generate a worksheet from the reference graph and open the resulting standalone page.
+For items 341–380 generate a worksheet from the reference graph and open the resulting standalone page.
 
 ```powershell
 python -m cli.main plan --example --out worksheet.json
@@ -346,3 +301,11 @@ python -m cli.main plan edited.json --previous result.json
 ```
 
 Each workflow path is a list of adjacent node IDs. Protected paths exclude their edges from proposed cuts. Other workflow weights add a one-time loss when any edge on that path is cut. Each scenario can override weights and the utility penalty. Dependencies use cut and requires pairs. The deterministic greedy solver considers eligible changes that immediately improve its objective. It can miss a globally better combination. It uses the same six-edge path bound and highest uncertainty scale as the reference engine. Unreachable goals refer to this model. A timeout returns partial results and exit 1. The HTML budget slider selects precomputed points. Move nodes with the pointer or arrow keys, save a layout and use the minimap to navigate. No live graph or policy changes occur.
+
+## Terminal and release tools
+
+For items 461–480 run manual --guide for a guided command preview, manual --doctor for local dependencies and manual --exits for the exit status guide. Search the guides with `python -m cli.main manual snapshot`. Generate Bash or PowerShell completions using manual --completion. The output is a script for inspection and is not installed automatically.
+
+Use scan --config - --json to read an isolated config from standard input. The JSON severity gate honors --fail-on-high. The newer report commands support --fields for top-level fields, --table with --width, --pager on interactive input, --quiet to suppress successful output, --progress-log, --timing, --origins and --reproduce. Output is plain text by default. Progress and timings go to standard error. The reproduction command displays a template with private values omitted. Use --profile-file options.json --profile-name brief with settings such as `{"brief":{"table":true,"width":72,"fields":["summary"]}}`. Command arguments override display defaults. Choose fields present in the selected report.
+
+For items 561–600 see the [workshop](LEARNING.md). Use rehearse --seed 42 --registry seeds.db --out baseline.json to store fixture provenance and baseline measurements. Compare with --previous baseline.json and --ratio 1.5 on the same machine and repeat count. Machine load affects these diagnostic comparisons. The check exercises components locally and measures Python allocations. Run the full test suite separately with `python -m pytest -q`.

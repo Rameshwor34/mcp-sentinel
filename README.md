@@ -1,6 +1,6 @@
 # MCP Sentinel
 
-See the [offline inspection guide](docs/OFFLINE.md) for config inventory, schema review, manifest comparisons and recorded session diagnostics.
+Start with the [local workshop](docs/LEARNING.md) or the [offline command guide](docs/OFFLINE.md). Run `python -m cli.main learn` for five fictional exercises and `python -m cli.main rehearse` for local release checks.
 
 **The Zero-Trust Security, Intelligence and Governance Platform for the Agentic AI Economy**
 

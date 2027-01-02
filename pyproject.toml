@@ -43,7 +43,7 @@ include-package-data = false
 "sentinel_core" = ["planner.html"]
 "sentinel_core.suites" = ["*.json"]
 "sentinel_core.web" = ["index.html", "dashboard.js", "workspace.js", "workspace.css", "labels.json"]
-"sentinel_core.spec" = ["openapi.json"]
+"sentinel_core.spec" = ["openapi.json", "OFFLINE.md", "ZERO_COST_IDEAS_600.md", "LEARNING.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

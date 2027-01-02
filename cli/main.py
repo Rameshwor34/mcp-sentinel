@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from cli import console
 import json
 import sys
 from pathlib import Path
@@ -36,10 +37,27 @@ from sentinel_core.supply_chain import generate_sbom
 
 def _cmd_scan(args: argparse.Namespace) -> int:
     cfg = Path(args.config) if args.config else None
-    result = scan_local_clients(explicit_config=cfg)
+    if args.config == "-":
+        import tempfile
+        from sentinel_core.export_mask import clean
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"stdin.json"
+            source.write_text(sys.stdin.read(),encoding="utf8")
+            result=scan_local_clients(explicit_config=source)
+            result["configs_scanned"]=["stdin"]
+            for server in result["servers"]:
+                server["config_path"]="stdin"
+                server["args"]=["[masked]"]*len(server.get("args",[]))
+                server["env"]={k:"[masked]" for k in server.get("env",{})}
+            for f in result["findings"]:
+                f["evidence"]="[masked]"
+                f["asset"]=f["asset"].replace(str(source),"stdin")
+            result=clean(result)[0]
+    else:
+        result = scan_local_clients(explicit_config=cfg)
     if args.json:
         print(json.dumps(result, indent=2))
-        return 0
+        return int(bool(args.fail_on_high and (result["summary"]["critical"] or result["summary"]["high"])))
 
     s = result["summary"]
     print("=== MCP Sentinel Scan ===")
@@ -527,14 +545,24 @@ def build_parser() -> argparse.ArgumentParser:
     register(sub)
     from cli.migrate import register as register_migration
     register_migration(sub)
+    console.register(sub)
 
     return p
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
+    argv=sys.argv[1:] if argv is None else argv
+    console.suggest(parser,argv)
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    if getattr(args,"out",None) and (Path(args.out).exists() or Path(args.out).is_symlink()):
+        print("Output exists. Choose a new report path.",file=sys.stderr)
+        return 2
+    try:
+        return int(args.func(args))
+    except KeyboardInterrupt:
+        print(f"Interrupted {args.command}. Check completed reports and any checkpoint or pending journal.",file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

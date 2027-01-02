@@ -61,7 +61,7 @@ function prefs(){
  for(const el of by("columns").querySelectorAll("input"))el.checked=!(settings.hidden||[]).includes(el.value);
  for(const [key,text] of Object.entries(labels)){
    const el=by(key)||[...tabs].find(b=>b.dataset.tab===key);
-   if(el)el.textContent=settings.language==="pseudo"?"["+text+" Â·Â·Â· "+text.slice(0,4)+"]":text
+   if(el)el.textContent=settings.language==="pseudo"?"["+text+" ··· "+text.slice(0,4)+"]":text
  }
  drawHeader();drawRows();
 }
@@ -95,7 +95,7 @@ function drawHeader(){
  for(const key of visibleKeys()){
    const th=create("th","",tr);th.scope="col";
    if(key===sortKey)th.setAttribute("aria-sort",direction===1?"ascending":"descending");
-   const button=create("button",columns[key]+(key===sortKey?(direction===1?" â†‘":" â†“"):""),th);
+   const button=create("button",columns[key]+(key===sortKey?(direction===1?" ↑":" ↓"):""),th);
    button.onclick=()=>{
      direction=sortKey===key?-direction:1;sortKey=key;drawHeader();renderEvents();
      tr.querySelector("[aria-sort] button").focus();announce("Sorted by "+columns[key]+" "+(direction===1?"ascending":"descending"))
@@ -105,7 +105,7 @@ function drawHeader(){
 function display(row,key){
  if(key==="ts")return timeLabel(row.ts);
  if(key==="gateway_latency_ms")return row[key].toLocaleString(undefined,{maximumFractionDigits:2})+" ms";
- return row[key]||"â€”"
+ return row[key]||"—"
 }
 function drawRows(){
  const el=by("events-scroll"),rows=by("rows"),keys=visibleKeys();
@@ -133,7 +133,7 @@ function compare(){
  for(const side of ["left","right"]){
    const list=by(side+"List");list.replaceChildren();
    const events=filtered.filter(r=>r.trace_id===by(side).value).sort((a,b)=>Date.parse(a.ts)-Date.parse(b.ts));
-   for(const r of events)create("li",timeLabel(r.ts)+" Â· "+r.tool_name+" Â· "+r.decision,list)
+   for(const r of events)create("li",timeLabel(r.ts)+" · "+r.tool_name+" · "+r.decision,list)
  }
 }
 by("left").onchange=by("right").onchange=compare;
@@ -145,8 +145,8 @@ function renderEvents(){
    sortKey==="ts"?Date.parse(a.ts)-Date.parse(b.ts):a[sortKey].localeCompare(b[sortKey])));
  const denied=filtered.filter(r=>["DENY","REQUIRE_HITL"].includes(r.decision)).length;
  by("k-blocked").textContent=count(denied);
- by("k-blocked").previousElementSibling.textContent="Blocked / review Â· loaded selection";
- by("summary").textContent=filtered.length?count(filtered.length)+" of "+count(current.length)+" events Â· "+count(denied)+" blocked or awaiting review":
+ by("k-blocked").previousElementSibling.textContent="Blocked / review · loaded selection";
+ by("summary").textContent=filtered.length?count(filtered.length)+" of "+count(current.length)+" events · "+count(denied)+" blocked or awaiting review":
    current.length?"No matching events. Adjust the filters or reset the view.":"No events yet. Open a snapshot or run a tool through the Sentinel proxy.";
  by("events-scroll").scrollTop=0;drawRows();
  const ids=[...new Set(filtered.map(r=>r.trace_id).filter(Boolean))];
@@ -169,7 +169,7 @@ function normalize(list){
  })
 }
 function showSource(){
- by("source").textContent=snapshot?"Local event snapshot Â· other panels frozen":paused?"Live feed paused":"Live workspace";
+ by("source").textContent=snapshot?"Local event snapshot · other panels frozen":paused?"Live feed paused":"Live workspace";
  by("pause").disabled=snapshot;by("refreshBtn").disabled=snapshot;
  const seen=new Set(current.map(e=>e.event_id));
  const buffered=(pending||[]).filter(e=>!seen.has(e.event_id)).length;
@@ -224,7 +224,7 @@ for(const key of panels){
  button.onclick=()=>focusMode(!document.body.classList.contains("focusMode"))
 }
 function fresh(panel,text="Updated"){
- by("fresh-"+panel).textContent=text+" Â· "+new Date().toLocaleTimeString()
+ by("fresh-"+panel).textContent=text+" · "+new Date().toLocaleTimeString()
 }
 function graphKeys(){
  const svg=by("graph-svg"),nodes=[...svg.querySelectorAll("g")];
@@ -237,7 +237,7 @@ function graphKeys(){
    const related=(out)=>graphModel.edges.filter(e=>e[out?"src":"dst"]===ids[i]).map(e=>ids.indexOf(e[out?"dst":"src"]));
    const neighbors=[...new Set([...related(true),...related(false)])];
    node.setAttribute("tabindex","0");node.setAttribute("role","button");node.setAttribute("aria-label",graphModel.nodes[i].label);
-   node.onclick=node.onfocus=()=>{info.textContent=graphModel.nodes[i].label+" Â· Linked to "+neighbors.map(n=>graphModel.nodes[n].label).join(", ")};
+   node.onclick=node.onfocus=()=>{info.textContent=graphModel.nodes[i].label+" · Linked to "+neighbors.map(n=>graphModel.nodes[n].label).join(", ")};
    let cursor=0;
    node.onkeydown=e=>{
      if(!e.key.startsWith("Arrow")||!neighbors.length)return;
@@ -296,7 +296,7 @@ by("auditView").onclick=()=>{
  });
  const small=[...document.querySelectorAll("button,summary,select,input")].filter(el=>el.offsetWidth&&(el.offsetWidth<24||el.offsetHeight<24));
  const missing=[...panels,"palette","settings","reset","print","compare","applyFilter","undoFilter","exportEvents","live"].filter(k=>!labels[k]);
- by("checks").textContent="Contrast on panel background Â· "+contrasts.join(" / ")+". Targets under 24 px: "+small.length+
+ by("checks").textContent="Contrast on panel background · "+contrasts.join(" / ")+". Targets under 24 px: "+small.length+
    ". Missing labels: "+(missing.join(", ")||"none")
 };
 async function update(panel,fn){
@@ -306,7 +306,7 @@ async function update(panel,fn){
    if(panel!=="inspector")fresh(panel);
    if(panel==="overview"&&current.length)renderEvents()
  }catch{
-   by("fresh-"+panel).textContent="Unavailable Â· Check the local server and response format. Refresh to retry."
+   by("fresh-"+panel).textContent="Unavailable · Check the local server and response format. Refresh to retry."
  }
 }
 async function refreshAll(){

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sentinel Â· Workflow planning</title>
+<title>Sentinel · Workflow planning</title>
 <style>
 *{box-sizing:border-box}body{margin:2rem auto;max-width:1200px;padding:0 1rem;background:#f1f5f8;color:#112b3f;font:16px/1.5 system-ui}
 h1,h2,p{margin:.4rem 0}section{background:white;border:1px solid #d4e0e7;border-radius:12px;margin:1rem 0;padding:1rem}
@@ -60,8 +60,8 @@ function draw(){
  const plan=curve[Number(by("budget").value)];
  const cuts=new Set((plan?.cuts||[]).map(x=>JSON.stringify(x)));
  by("amount").textContent=plan?.budget??"";
- by("metrics").textContent=(result.partial?"Incomplete search Â· ":"")+(plan?"Exposure "+result.baseline+" â†’ "+plan.residual+
- " Â· Utility lost "+plan.utility+" Â· "+cuts.size+" cuts Â· "+(plan.meets_goal?"Target met":"Above target"):"No complete scenario");
+ by("metrics").textContent=(result.partial?"Incomplete search · ":"")+(plan?"Exposure "+result.baseline+" → "+plan.residual+
+ " · Utility lost "+plan.utility+" · "+cuts.size+" cuts · "+(plan.meets_goal?"Target met":"Above target"):"No complete scenario");
  by("plot").replaceChildren();by("sequence").replaceChildren();
  if(plan){
    const max=Math.max(...curve.map(p=>p.utility),.001);
@@ -70,7 +70,7 @@ function draw(){
    }
    shape(by("plot"),"path",{d:"M8 5 V130 H410",stroke:"#506875",fill:"none"});
    for(const c of plan.trace){
-     const li=document.createElement("li");li.textContent=c.cut.join(" â†’ ")+" reduces exposure by "+c.reduction+" at cumulative cost "+c.loss;
+     const li=document.createElement("li");li.textContent=c.cut.join(" → ")+" reduces exposure by "+c.reduction+" at cumulative cost "+c.loss;
      by("sequence").append(li)
    }
  }

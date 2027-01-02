@@ -1,6 +1,8 @@
 """Offline, read-only inspection commands with optional new output files."""
 
 import csv
+import time
+from cli import console
 import json
 import sys
 import sqlite3
@@ -18,6 +20,8 @@ from sentinel_core import incidents
 from sentinel_core import reviewer
 from sentinel_core import contracts
 from sentinel_core import trends
+from sentinel_core import learning
+from sentinel_core import quality
 from sentinel_core import maintenance
 from sentinel_core import planner
 from sentinel_core import traffic
@@ -35,6 +39,22 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "learn":
+        return learning.sandbox(args.lesson, args.progress_file)
+    if args.action == "docs":
+        result = learning.check_docs(args.root, args.words, args.fragments, args.verify)
+        if args.notes:
+            with args.notes.open("x", encoding="utf8") as stream:
+                stream.write(result["release_notes"])
+        return result
+    if args.action == "rehearse":
+        return quality.rehearsal(
+            args.seed,
+            args.repeats,
+            args.registry,
+            load(args.previous) if args.previous else None,
+            args.ratio,
+        )
     if args.action == "maintenance":
         if args.benchmark is not None:
             return maintenance.benchmark(args.benchmark)
@@ -406,55 +426,73 @@ def execute(args):
     raise ValueError("unknown action")
 
 
-def run(args):
-    try:
-        result = execute(args)
-        data = json.dumps(result, indent=2, allow_nan=False)
-        if args.out:
-            with args.out.open("x", encoding="utf8") as stream:
-                stream.write(data + "\n")
-        else:
-            print(data)
-        if args.action == "review" and not args.glossary:
-            if result["errors"]:
-                return 2
-            if args.gate and result["introduced"]:
-                return 1
-        if args.action == "deliveries" and not args.example:
-            if (
-                result["missing"]
-                or result.get("contract_changes")
-                or result.get("dead_letters")
-                or not result.get("order_matches", True)
-                or any(r["header_differences"] for r in result.get("received", []))
-            ):
-                return 1
-        if args.action == "plan" and not args.example and result["partial"]:
+def exit_status(args, result):
+    if args.action == "review" and not args.glossary:
+        if result["errors"]:
+            return 2
+        if args.gate and result["introduced"]:
             return 1
-        if args.action == "maintenance" and "current" in result:
-            status = result["current"]
-            if (
-                status["integrity"] != ["ok"]
-                or status["future_version"]
-                or not status.get("verification", {}).get("valid", True)
-            ):
-                return 1
-        if args.action == "locks" and args.frozen and result.get("changes"):
-            return 1
-        if args.action == "schema-review" and any(
-            c["errors"] for c in result.get("corpus", [])
+    if args.action == "deliveries" and not args.example:
+        if (
+            result["missing"]
+            or result.get("contract_changes")
+            or result.get("dead_letters")
+            or not result.get("order_matches", True)
+            or any(r["header_differences"] for r in result.get("received", []))
         ):
             return 1
-        if args.action == "design" and not args.example and result["failures"]:
+    if args.action == "plan" and not args.example and result["partial"]:
+        return 1
+    if args.action == "maintenance" and "current" in result:
+        status = result["current"]
+        if (
+            status["integrity"] != ["ok"]
+            or status["future_version"]
+            or not status.get("verification", {}).get("valid", True)
+        ):
             return 1
-        if args.action == "study" and not args.example and not result["passed"]:
+    if args.action == "rehearse" and not result["passed"]:
+        return 1
+    if args.action == "learn" and not result["passed"]:
+        return 1
+    if args.action == "docs" and (
+        result["broken"]
+        or result["terminology"]
+        or not all(result["verified"].values())
+    ):
+        return 1
+    if args.action == "locks" and args.frozen and result.get("changes"):
+        return 1
+    if args.action == "schema-review" and any(
+        c["errors"] for c in result.get("corpus", [])
+    ):
+        return 1
+    if args.action == "design" and not args.example and result["failures"]:
+        return 1
+    if args.action == "study" and not args.example and not result["passed"]:
+        return 1
+    if args.action == "lineage" and not args.example:
+        if result["missing"] or result["truncated"]:
+            return 2
+        if result["failures"]:
             return 1
-        if args.action == "lineage" and not args.example:
-            if result["missing"] or result["truncated"]:
-                return 2
-            if result["failures"]:
-                return 1
-        return 0
+    return 0
+
+
+def run(args):
+    try:
+        origins = console.resolve(args)
+        if args.origins:
+            print(json.dumps(origins, indent=2))
+            return 0
+        if args.reproduce:
+            print(console.reproduction(args))
+            return 0
+        if args.progress_log:
+            print(f"Starting {args.action}", file=sys.stderr)
+        start = time.perf_counter_ns()
+        result = execute(args)
+        return console.output(args, result, exit_status(args, result), start)
     except (
         OSError,
         ValueError,
@@ -480,6 +518,7 @@ def register(sub):
     def command(name, help_text):
         parser = sub.add_parser(name, help=help_text, description=help_text)
         parser.set_defaults(func=run, action=name)
+        console.options(parser)
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
@@ -521,6 +560,29 @@ def register(sub):
     maintain.add_argument("--count", type=int, default=1)
     maintain.add_argument("--interval", type=float, default=60)
     maintain.add_argument("--benchmark", type=int)
+    release = command(
+        "rehearse",
+        "Run offline component checks and compare local timing and allocation baselines",
+    )
+    release.add_argument("--seed", type=int, default=42)
+    release.add_argument("--repeats", type=int, default=2)
+    release.add_argument("--registry", type=Path)
+    release.add_argument("--previous", type=Path)
+    release.add_argument("--ratio", type=float, default=1.5)
+    lesson = command(
+        "learn", "Run fictional gateway exercises inside a disposable folder"
+    )
+    lesson.add_argument("--lesson", choices=learning.LESSONS)
+    lesson.add_argument("--progress-file", type=Path)
+    docs = command(
+        "docs",
+        "Search Markdown, check links and terminology or assemble release fragments",
+    )
+    docs.add_argument("words", nargs="*")
+    docs.add_argument("--root", type=Path)
+    docs.add_argument("--fragments", type=Path)
+    docs.add_argument("--notes", type=Path)
+    docs.add_argument("--verify", action="store_true")
     catalog = command(
         "catalog", "Stage complete tool catalogs and review versioned native pins"
     )

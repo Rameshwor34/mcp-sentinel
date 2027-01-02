@@ -2,7 +2,7 @@
 
 These proposals extend existing Sentinel features. Each can use the current machine, Python standard library, local files, SQLite, browser APIs or existing project tooling. Connector exercises use local fixtures. No account, paid service, trial, hosted runner or usage quota is required. Development time, hardware capacity and existing license terms still apply.
 
-These are ideas, not implementation claims. Some extend work in the [enterprise roadmap](ENTERPRISE_ROADMAP_500.md).
+See the [offline guide](OFFLINE.md) for implementation scope, examples and limitations. The original proposals below are retained for reference.
 
 ## Browse by area
 

@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from copy import deepcopy
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import PureWindowsPath
 import re
 
 from .catalog_store import digest
