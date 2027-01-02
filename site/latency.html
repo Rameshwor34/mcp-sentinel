@@ -17,6 +17,7 @@ td span{display:none;font:600 16px/2 monospace;border-radius:5px}small{color:#47
 .goal{display:none}#goal0:checked~.g0,#goal1:checked~.g1,#goal2:checked~.g2{display:block}
 h2{margin:0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0}
 .stats div{border:1px solid #d5e1e3;border-radius:10px;padding:14px}.stats b{display:block;font-size:26px}.bad{background:#fff0e8;color:#913b1f}.good{background:#e1f7ef;color:#00584a}li{overflow-wrap:anywhere}
+.stats.forecast{display:none}#v0:checked~.f0,#v1:checked~.f1,#v2:checked~.f2{display:grid}
 summary{font-weight:600;cursor:pointer}:focus-visible{outline:3px solid #007560;outline-offset:2px}
 </style></head><body><main><header><strong>MCP Sentinel · Fictional demonstration</strong><h1>Gateway latency</h1>
 <p>3,000 measurements · 5 servers · 0 missing values excluded</p></header>
@@ -42,5 +43,18 @@ summary{font-weight:600;cursor:pointer}:focus-visible{outline:3px solid #007560;
         <div class="bad"><small>Decisions over budget</small><b>4</b></div></div>
         <h3>Top contributors</h3><ol><li><b>Finance</b> · 7 of 600 slow</li></ol></div>
     <small>Based on recorded timings only. Missing events, outages and upstream execution are outside this calculation.</small></section>
+<section id="volume"><h2>Plan log storage</h2>
+    <p>Choose an average daily event count. The estimate uses the size of 3,000 selected metadata records as compact JSON lines.</p>
+    <input type="radio" name="volume" id="v0" ><label for="v0">1,000 / day</label><input type="radio" name="volume" id="v1" checked><label for="v1">10,000 / day</label><input type="radio" name="volume" id="v2" ><label for="v2">100,000 / day</label><div class="stats forecast f0">
+        <div><small>Bytes per event</small><b>199.3</b></div>
+        <div><small>Events in 30 days</small><b>30,000</b></div>
+        <div class="good"><small>Projected volume</small><b>5.98 MB</b></div></div><div class="stats forecast f1">
+        <div><small>Bytes per event</small><b>199.3</b></div>
+        <div><small>Events in 30 days</small><b>300,000</b></div>
+        <div class="good"><small>Projected volume</small><b>59.78 MB</b></div></div><div class="stats forecast f2">
+        <div><small>Bytes per event</small><b>199.3</b></div>
+        <div><small>Events in 30 days</small><b>3,000,000</b></div>
+        <div class="good"><small>Projected volume</small><b>597.80 MB</b></div></div>
+    <small>Decimal MB. Excludes raw arguments, database indexes, compression and replication. Actual storage depends on your event mix.</small></section>
 <details><summary>How to read this report</summary><p>P50 shows a typical observation. P95 and P99 highlight slower decisions. Each cell uses the nearest index to the percentile times the sample count minus one, as in Sentinel metrics. Small samples can make tail readings unstable. All hours combines the underlying observations. Colors are illustrative and do not indicate SLA violations. These measurements exclude upstream execution time.</p></details>
 </main></body></html>

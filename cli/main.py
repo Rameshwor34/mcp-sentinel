@@ -401,6 +401,22 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_log_forecast(args):
+    import sqlite3
+    from cli.desktop import read_events
+    from sentinel_core.latency_report import forecast
+
+    try:
+        rows, limited = read_events(args.source)
+        result = forecast(rows, args.daily_events, args.days, args.usd_per_gb)
+    except (sqlite3.Error, OSError, TypeError, ValueError, KeyError, AttributeError, RecursionError, OverflowError):
+        print("Invalid sample, event volume, duration or rate.", file=sys.stderr)
+        return 2
+    result.update(truncated=limited, format="metadata-jsonl")
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def _cmd_latency_budget(args):
     from cli.desktop import read_events
     from sentinel_core.latency_report import aggregate, budget
@@ -710,6 +726,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
+    sp_forecast = sub.add_parser("log-forecast", help="Estimate uncompressed metadata JSONL volume offline")
+    sp_forecast.add_argument("source", type=Path, help="SQLite ledger or desktop snapshot")
+    sp_forecast.add_argument("--daily-events", type=int, required=True)
+    sp_forecast.add_argument("--days", type=int, default=30)
+    sp_forecast.add_argument("--usd-per-gb", default="0", help="Optional hypothetical decimal price per GB")
+    sp_forecast.set_defaults(func=_cmd_log_forecast)
     sp_budget = sub.add_parser("latency-budget", help="Check recorded gateway latency against a sample target")
     sp_budget.add_argument("source", type=Path, help="SQLite ledger or desktop JSON snapshot")
     sp_budget.add_argument("--limit-ms", type=float, default=20.0)

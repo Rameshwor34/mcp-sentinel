@@ -3,6 +3,8 @@
 from collections import defaultdict
 from html import escape
 import math
+import json
+from decimal import Decimal
 
 from .archive_review import timestamp
 from .metrics import _percentile
@@ -80,6 +82,53 @@ def budget_panel(data):
     <small>Based on recorded timings only. Missing events, outages and upstream execution are outside this calculation.</small></section>"""
 
 
+def forecast(rows, daily_events, days, rate="0"):
+    """Project uncompressed metadata JSONL volume at an explicit event rate."""
+    if not rows or any(
+        type(n) is not int or not 1 <= n <= 10**12 for n in (daily_events, days)
+    ):
+        raise ValueError("Expected rows, positive event volume and duration")
+    import re
+
+    if not re.fullmatch(r"[0-9]{1,8}(?:[.][0-9]{1,6})?", rate):
+        raise ValueError("Expected a nonnegative decimal cost per GB")
+    size = sum(
+        len(json.dumps(row, separators=(",", ":"), ensure_ascii=True, allow_nan=False))
+        + 1
+        for row in rows
+    )
+    volume = (size * daily_events * days + len(rows) - 1) // len(rows)
+    return dict(
+        sample_events=len(rows),
+        sample_bytes=size,
+        daily_events=daily_events,
+        days=days,
+        projected_bytes=volume,
+        usd_per_gb=rate,
+        estimated_usd=format(Decimal(volume) * Decimal(rate) / 10**9, ".6f"),
+    )
+
+
+def volume_panel(rows):
+    if not rows:
+        return ""
+    inputs = []
+    panels = []
+    for n, daily in enumerate((1000, 10000, 100000)):
+        report = forecast(rows, daily, 30)
+        inputs.append(
+            f'<input type="radio" name="volume" id="v{n}" {"checked" if n == 1 else ""}><label for="v{n}">{daily:,} / day</label>'
+        )
+        panels.append(f"""<div class="stats forecast f{n}">
+        <div><small>Bytes per event</small><b>{report["sample_bytes"] / len(rows):,.1f}</b></div>
+        <div><small>Events in 30 days</small><b>{daily * 30:,}</b></div>
+        <div class="good"><small>Projected volume</small><b>{report["projected_bytes"] / 1000000:,.2f} MB</b></div></div>""")
+    return f"""<section id="volume"><h2>Plan log storage</h2>
+    <p>Choose an average daily event count. The estimate uses the size of {len(rows):,} selected metadata records as compact JSON lines.</p>
+    {"".join(inputs)}{"".join(panels)}
+    <small>Decimal MB. Excludes raw arguments, database indexes, compression and replication. Actual storage depends on your event mix.</small></section>"""
+
+
 def render(rows, demo=False, limited=False):
     data = aggregate(rows)
     total = sum(len(cell) for cells in data.values() for cell in cells)
@@ -134,6 +183,7 @@ td span{{display:none;font:600 16px/2 monospace;border-radius:5px}}small{{color:
 .goal{{display:none}}#goal0:checked~.g0,#goal1:checked~.g1,#goal2:checked~.g2{{display:block}}
 h2{{margin:0}}.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0}}
 .stats div{{border:1px solid #d5e1e3;border-radius:10px;padding:14px}}.stats b{{display:block;font-size:26px}}.bad{{background:#fff0e8;color:#913b1f}}.good{{background:#e1f7ef;color:#00584a}}li{{overflow-wrap:anywhere}}
+.stats.forecast{{display:none}}#v0:checked~.f0,#v1:checked~.f1,#v2:checked~.f2{{display:grid}}
 summary{{font-weight:600;cursor:pointer}}:focus-visible{{outline:3px solid #007560;outline-offset:2px}}
 </style></head><body><main><header><strong>MCP Sentinel · {label}</strong><h1>Gateway latency</h1>
 <p>{total:,} measurements · {len(data):,} servers · {len(rows) - total:,} missing values excluded</p></header>
@@ -144,5 +194,6 @@ summary{{font-weight:600;cursor:pointer}}:focus-visible{{outline:3px solid #0075
 <div class="scroll" tabindex="0" role="region" aria-label="Latency table"><table aria-label="Gateway latency in milliseconds"><thead><tr><th scope="col">Server</th>{headers}<th scope="col">All hours</th></tr></thead><tbody>{"".join(body)}</tbody></table></div>
 <div class="legend"><span class="l0">Under 5 ms</span><span class="l1">5 to &lt;20 ms</span><span class="l2">20 to &lt;100 ms</span><span class="l3">100 ms or more</span><span>— No data</span></div></section>
 {budget_panel(data)}
+{volume_panel(rows)}
 <details><summary>How to read this report</summary><p>P50 shows a typical observation. P95 and P99 highlight slower decisions. Each cell uses the nearest index to the percentile times the sample count minus one, as in Sentinel metrics. Small samples can make tail readings unstable. All hours combines the underlying observations. Colors are illustrative and do not indicate SLA violations. These measurements exclude upstream execution time.</p></details>
 </main></body></html>"""

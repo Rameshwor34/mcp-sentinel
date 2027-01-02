@@ -200,6 +200,11 @@ def latency_example():
                 rows.append(
                     dict(
                         server_id=name,
+                        event_id=f"sample-{len(rows):04}",
+                        trace_id=f"trace-{i}-{h}",
+                        decision="ALLOW",
+                        rule_id="policy_allow",
+                        tool_name="read_document",
                         ts=f"2026-01-01T{h:02}:00:00Z",
                         gateway_latency_ms=value,
                     )

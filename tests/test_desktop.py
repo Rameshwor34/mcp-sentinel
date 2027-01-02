@@ -333,3 +333,27 @@ def test_latency_budget(tmp_path, capsys):
     snap.write_text(json.dumps({"events": rows}))
     assert main(["latency-budget", str(snap)]) == 2
     assert json.loads(capsys.readouterr().out)["missing"] == 1
+
+
+def test_log_forecast(tmp_path, capsys):
+    from sentinel_core.latency_report import forecast
+    from cli.main import main
+
+    rows = [{"id": 1}, {"id": 22}]
+    assert forecast(rows, 1, 1)["projected_bytes"] == 10
+    assert forecast(rows, 2, 1)["sample_bytes"] == 19
+    assert forecast(rows, 2, 1)["estimated_usd"] == "0.000000"
+    assert forecast(rows, 2000000000, 1, "0.5")["estimated_usd"] == "9.500000"
+    db = tmp_path / "events.db"
+    ledger(db)
+    cmd = ["log-forecast", str(db), "--daily-events", "500"]
+    assert main(cmd) == 0
+    raw = capsys.readouterr().out
+    assert "secret" not in raw and "demo" not in raw
+    assert json.loads(raw)["sample_events"] == 2
+    for flag, value in [
+        ("--days", "0"),
+        ("--usd-per-gb", "-1"),
+        ("--usd-per-gb", "nan"),
+    ]:
+        assert main(cmd + [flag, value]) == 2

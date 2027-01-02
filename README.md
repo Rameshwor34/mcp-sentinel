@@ -52,6 +52,14 @@ Exit 0 means the target was met, 1 means it was missed and 2 means the
 input was invalid, incomplete, empty or truncated. The viewer reads up to
 5,000 rows. A filtered snapshot cannot establish service uptime.
 
+The same desktop export includes a [30-day storage forecast](https://rameshwor34.github.io/mcp-sentinel/latency.html#volume).
+Run `sentinel log-forecast snapshot.json --daily-events 10000 --days 30`
+for a custom estimate. The optional `usd-per-gb` flag (`--usd-per-gb`)
+defaults to zero. This models compact metadata JSON lines with one LF per
+record and decimal GB. It excludes database overhead and raw payloads.
+Choose a representative sample. The viewer caps input at 5,000 rows and
+the CLI reports whether it truncated the source.
+
 Use **Save alert groups** to group the filtered denials and review requests
 by server, tool, rule and decision. A gap over five minutes starts a new
 group. The offline HTML report includes event and trace identifiers. Review
