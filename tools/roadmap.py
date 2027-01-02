@@ -538,6 +538,21 @@ def enterprise():
             "test_pin_review",
         ),
         (464, ["cli/desktop.py"], "test_window"),
+        (85, ["sentinel_core/supervisor.py"], "test_runtime_budget"),
+        (
+            86,
+            [
+                "sentinel_core/handshake.py",
+                "sentinel_core/gateway.py",
+                "sentinel_core/supervisor.py",
+            ],
+            "test_version_negotiation",
+        ),
+        (
+            92,
+            ["sentinel_core/supervisor.py", "sentinel_core/policy.py"],
+            "test_runtime_budget",
+        ),
         (80, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
         (81, protocol, "test_prompt_template_inspection_flags_hidden_unicode"),
         (82, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
@@ -577,6 +592,8 @@ def enterprise():
         row = rows[ident - 1]
         row["source"].extend(sources)
         test = {
+            "test_version_negotiation": "tests/test_pinned_sessions.py",
+            "test_runtime_budget": "tests/test_pinned_sessions.py",
             "test_pin_review": "tests/test_site.py",
             "test_window": "tests/test_desktop.py",
             "dashboard_check": "tests/browser_checks.py",

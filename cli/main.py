@@ -131,7 +131,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         try:
             settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
             with args.lifecycle.open("x", encoding="utf8") as report:
-                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy,child_env=child_env,metadata_only=args.metadata_only)
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control,policy=policy,child_env=child_env,metadata_only=args.metadata_only,protocol_version=args.protocol_version)
         except (OSError,TypeError,ValueError,AttributeError) as err:
             print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
             return 2
@@ -142,6 +142,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         server_id=args.server_id,
         upstream_cmd=upstream,
         child_env=child_env,
+        protocol_version=args.protocol_version,
         metadata_only=args.metadata_only,
         policy=policy,
         agent_id=args.agent_id,
@@ -467,6 +468,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_scan.set_defaults(func=_cmd_scan)
 
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
+    from sentinel_core.handshake import version_pin
+    sp_proxy.add_argument("--protocol-version", type=version_pin, metavar="YYYY-MM-DD", help="Require this exact version on both sides of the stdio handshake")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
     sp_proxy.add_argument("--reload-policy", action="store_true", help="Validate file on every tool policy evaluation")
     sp_proxy.add_argument("--clean-env", action="store_true", help="Pass only basic system variables to the child")

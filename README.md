@@ -69,6 +69,8 @@ sentinel proxy --server-id notes --policy-file strict.json --reload-policy --cle
 * `--clean-env` passes only PATH, SYSTEMROOT, WINDIR, TEMP, TMP, TMPDIR, LANG and LC_ALL when present. Repeat `--pass-env NAME` for required variables. Use trusted executable paths. This limits inheritance and leaves filesystem and network permissions unchanged.
 * `--metadata-only` omits arguments, free-text reasons and taint source names from new SQLite security events. Tool, agent and server identifiers remain visible. This also works with `http-proxy`. It leaves existing rows, manifest storage and upstream logs unchanged.
 
+For optional version pinning and tool execution deadlines, see [supervised session limits](docs/OFFLINE.md#pin-a-stdio-version-and-bound-running-tools).
+
 The stdio switches also apply with `--lifecycle`. Run `python -m cli.main eval --fail-under-f1 0.85 --fail-over-asr 0` to reproduce the CI thresholds.
 
 See the [500 enterprise requirements](docs/ENTERPRISE_ROADMAP_500.md#numbered-requirements) and [600 offline proposals](docs/ZERO_COST_IDEAS_600.md). Use `python tools/roadmap.py --roadmap enterprise --item 182` to inspect individual evidence. A named workflow test may cover only part of a proposal.

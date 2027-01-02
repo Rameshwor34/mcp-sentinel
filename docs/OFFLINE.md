@@ -265,6 +265,35 @@ Example schedule.json
 
 Write `{"mode":"pause","bookmark":"maintenance"}` to state.json to hold queued tool calls. Use run to resume and drain to finish queued work and close the upstream input. Intake is bounded. The lifecycle file records environment names, warning fingerprints, process IDs, counts, outstanding request identifiers and operator bookmarks. Keep it private. Readiness requires an initialize reply. An optional restart budget applies only to immediate failures before intake opens. Forwarded operations are never automatically retried. Queue deadlines cover waiting and policy evaluation, not upstream execution. The write timeout monitors the child input pipe. Slow readers on the host output side can still block the proxy. Each supervised process handles a single host identity. Multi-session scheduling and retry estimates are available in the capacity simulator.
 
+### Pin a stdio version and bound running tools
+
+The optional `--protocol-version 2025-06-18` switch checks a single exact date
+on both sides of the [MCP initialization exchange](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle).
+Use a date supported by your host and server. A matching request ID, version,
+capabilities object and host initialization notification are required before
+normal operations. A server mismatch requires a new session. This checks the
+handshake only. It does not establish full support for every method in a version.
+
+For supervised mode, put the following options in a local `limits.json` file.
+
+```json
+{"runtime_ms":60000,"risk_timeouts_ms":{"read_only":10000,"reversible_write":30000,"irreversible_external":45000,"irreversible_financial":15000},"cancel_grace_ms":2000}
+```
+
+```sh
+sentinel proxy --server-id notes --protocol-version 2025-06-18 --lifecycle session.jsonl --supervision limits.json -- python notes.py
+```
+
+The execution clock starts when the supervisor queues a call for upstream
+delivery. It is independent of the waiting deadline. Risk overrides use
+Sentinel's tool-name classifier. A zero or omitted runtime disables the default
+timeout. Overrides must be positive integers in milliseconds. Progress updates
+do not extend the deadline. On expiry Sentinel reports an unknown outcome,
+requests cancellation, and discards a late response. If the server sends no
+terminal response within the grace period (default 1,000 ms), the supervisor
+terminates the child. This ends other calls on that child as well. Verify side
+effects independently before retrying a write.
+
 For synthetic message transcripts use --minimize LINE NEW_JSONL to keep initialization, a selected request and response, and related progress notifications. This copies selected raw lines. Do not use real secrets. Pagination and capability warnings operate on recorded frames and do not modify live traffic.
 
 ## Loopback connector laboratory

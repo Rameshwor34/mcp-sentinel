@@ -14,6 +14,7 @@ import time
 
 from .enterprise_protocol import decode_frame
 from .gateway import SentinelGatewayProcessor
+from .policy import classify_tool_risk
 from .traffic import Scheduler, Job
 
 
@@ -74,6 +75,7 @@ def run(
     policy=None,
     child_env=None,
     metadata_only=False,
+    protocol_version=None,
 ):
     start = time.monotonic()
 
@@ -135,7 +137,11 @@ def run(
     if not check["executable"] or not check["cwd"]:
         return 2
     processor = SentinelGatewayProcessor(
-        server_id=server, agent_id=agent, policy=policy, metadata_only=metadata_only
+        server_id=server,
+        agent_id=agent,
+        policy=policy,
+        metadata_only=metadata_only,
+        protocol_version=protocol_version,
     )
     scheduler = Scheduler(settings)
     frame = settings.get("frame_bytes", 1048576)
@@ -150,13 +156,40 @@ def run(
     startup = settings.get("ready_ms", 30000)
     drain_ms = settings.get("drain_ms", 5000)
     idle = settings.get("idle_ms", 0)
+    runtime = settings.get("runtime_ms", 0)
+    tiers = settings.get("risk_timeouts_ms", {})
+    grace = settings.get("cancel_grace_ms", 1000)
+    risks = {
+        "read_only",
+        "reversible_write",
+        "irreversible_external",
+        "irreversible_financial",
+    }
+    if (
+        not isinstance(tiers, dict)
+        or not set(tiers) <= risks
+        or any(type(v) is not int or v < 1 for v in tiers.values())
+    ):
+        raise ValueError("invalid risk timeouts")
+    deadlines = {}
+    cancelling = {}
     retries = settings.get("restarts", 0)
     write_ms = settings.get("write_ms", 5000)
     restart_window = settings.get("restart_window_ms", 50)
     if (
         any(
             type(v) is not int or v < 0
-            for v in [startup, drain_ms, idle, retries, frame, write_ms, restart_window]
+            for v in [
+                startup,
+                drain_ms,
+                idle,
+                retries,
+                frame,
+                write_ms,
+                restart_window,
+                runtime,
+                grace,
+            ]
         )
         or frame < 1
     ):
@@ -272,6 +305,27 @@ def run(
                 emit("slow_consumer", side="upstream")
                 error = 2
                 break
+            if any(now >= end for end in cancelling.values()):
+                emit("cancellation_timeout", count=len(cancelling))
+                error = 2
+                break
+            for ident, (end, tier) in list(deadlines.items()):
+                if now < end:
+                    continue
+                del deadlines[ident]
+                cancelling[ident] = now + grace
+                emit("execution_timeout", risk=tier)
+                reject(ident, "Execution deadline exceeded. Outcome unknown.")
+                if not closing:
+                    forward(
+                        dict(
+                            jsonrpc="2.0",
+                            method="notifications/cancelled",
+                            params=dict(
+                                requestId=ident, reason="Execution deadline exceeded"
+                            ),
+                        )
+                    )
             if draining is not None:
                 remaining = max(0, draining - now)
                 if remaining // 1000 != last_count:
@@ -281,7 +335,13 @@ def run(
                     emit("drain_timeout")
                     error = 2
                     break
-                if not closing and not scheduler.pending and not sent:
+                if (
+                    not closing
+                    and not scheduler.pending
+                    and not sent
+                    and not deadlines
+                    and not cancelling
+                ):
                     writes.put_nowait(None)
                     closing = True
             if not closing and (not pause or draining is not None):
@@ -301,6 +361,10 @@ def run(
                             reject(job.id, "deadline")
                     elif allowed:
                         forward(allowed)
+                        risk = classify_tool_risk(job.tool)
+                        budget = tiers.get(risk, runtime)
+                        if budget:
+                            deadlines[job.id] = (ms() + budget, risk)
                     else:
                         raise ValueError("no policy result")
             try:
@@ -350,11 +414,23 @@ def run(
             if "id" in message and type(ident) not in (str, int):
                 raise ValueError("invalid request id")
             if kind == "child":
+                if "method" not in message and ident in cancelling:
+                    # A late result must never follow a timeout response to the host.
+                    del cancelling[ident]
+                    pending.pop(ident, None)
+                    scheduler.running.pop(ident, None)
+                    emit("late_response_discarded")
+                    continue
+                outgoing, rejection = processor.route_server_message(message)
                 if "method" not in message:
+                    deadlines.pop(ident, None)
                     method = pending.pop(ident, None)
                     scheduler.running.pop(ident, None)
-                    if method == "initialize" and isinstance(
-                        message.get("result"), dict
+                    if (
+                        not processor.handshake
+                        and method == "initialize"
+                        and outgoing
+                        and isinstance(outgoing.get("result"), dict)
                     ):
                         ready = True
                         emit(
@@ -363,11 +439,10 @@ def run(
                                 message["result"].get("capabilities", {})
                             ),
                         )
-                outgoing, rejection = processor.route_server_message(message)
                 if rejection is not None:
                     if not closing:
                         forward(rejection)
-                else:
+                elif outgoing is not None:
                     reply(outgoing)
                 continue
             method = message.get("method")
@@ -420,6 +495,9 @@ def run(
                     reply(denial)
                 elif allowed is not None:
                     forward(allowed)
+                    if processor.handshake and method == "notifications/initialized":
+                        ready = True
+                        emit("ready", protocol=protocol_version)
     except (
         ValueError,
         KeyError,

@@ -26,6 +26,7 @@ from .egress import check_egress_policy
 from .enterprise_ai_sandbox import SpendAndLoopBreaker, inspect_ai_payload
 from .enterprise_protocol import decode_frame, sanitize_error_message
 from .enterprise_supply_threat import CanaryToolRegistry
+from .handshake import Handshake
 from .models import Decision, SecurityEvent, ToolManifest, utc_now_iso
 from .pinning import ManifestPinStore, compute_manifest_hash
 from .policy import PolicyEngine
@@ -51,7 +52,9 @@ class SentinelGatewayProcessor:
         canary_registry: Optional[CanaryToolRegistry] = None,
         loop_breaker: Optional[SpendAndLoopBreaker] = None,
         metadata_only: bool = False,
+        protocol_version: Optional[str] = None,
     ) -> None:
+        self.handshake = Handshake(protocol_version) if protocol_version else None
         self.server_id = server_id
         self.agent_id = agent_id
         self.trace_id = f"tr_{uuid.uuid4().hex[:12]}"
@@ -143,8 +146,26 @@ class SentinelGatewayProcessor:
             0.5,
         )
 
+    def _version_error(self, msg, rule):
+        event = self._log_decision("initialize","protocol", Decision.DENY, rule,
+            ["Session does not satisfy the configured protocol pin"], 0.0)
+        if "id" not in msg:
+            return None
+        return self._rpc_error(msg, -32012, "Protocol handshake rejected",
+            {"rule_id":rule, "event_id":event.event_id})
+
     def route_server_message(self, msg):
         """Return (to_host, to_upstream). Replies belong to the request origin."""
+        if self.handshake:
+            rule = self.handshake.server(msg)
+            if rule == "protocol_version_pinned":
+                self._log_decision("initialize","protocol",Decision.ALLOW,rule,
+                    ["Both peers selected the configured protocol version"],0.0)
+            elif rule:
+                error = self._version_error(msg,rule)
+                if "method" in msg:
+                    return None,error
+                return error,None
         out = self.process_server_message(msg)
         if "method" in msg and "method" not in out and "error" in out:
             return None, out
@@ -157,6 +178,10 @@ class SentinelGatewayProcessor:
         """
         t0 = time.perf_counter()
         method = str(msg.get("method", ""))
+        if self.handshake:
+            rule = self.handshake.client(msg)
+            if rule:
+                return None,self._version_error(msg,rule)
 
         result = msg.get("result")
         if "method" not in msg and isinstance(result, dict) and "roots" in result:
@@ -627,13 +652,13 @@ def _stdio_frames(stream, limit=2_097_152):
 
 
 def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host", *,
-                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False) -> int:
+                    policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False, protocol_version=None) -> int:
     """Spawn an upstream MCP server over stdio and proxy JSON-RPC traffic through Sentinel Gateway."""
     if not upstream_cmd:
         sys.stderr.write("[mcp-sentinel] ERROR: No upstream MCP command provided after '--'.\n")
         return 2
 
-    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy, metadata_only=metadata_only)
+    processor = SentinelGatewayProcessor(server_id=server_id, agent_id=agent_id, policy=policy, metadata_only=metadata_only, protocol_version=protocol_version)
     proc = subprocess.Popen(
         upstream_cmd,
         env=child_env,
@@ -670,7 +695,7 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
                 out, rejection = processor.route_server_message(msg)
                 if rejection is not None:
                     upstream(json.dumps(rejection))
-                else:
+                elif out is not None:
                     host(json.dumps(out))
             except BrokenPipeError:
                 return
