@@ -39,6 +39,11 @@ timeline. Add impact and remediation notes in your browser and print to PDF
 before closing the page. Edits last only until reload. Reports include only
 the matching events loaded in the viewer and omit arguments and results.
 
+Use **Save alert groups** to group the filtered denials and review requests
+by server, tool, rule and decision. A gap over five minutes starts a new
+group. The offline HTML report includes event and trace identifiers. Review
+them before sharing. [Explore a fictional report](https://rameshwor34.github.io/mcp-sentinel/alerts.html).
+
 Select a decision count to filter the search results. Select a row for local
 rule guidance. F3 and Shift+F3 cycle through events with the same rule in
 the visible sort order. Press Enter on an event

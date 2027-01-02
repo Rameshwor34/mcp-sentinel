@@ -488,6 +488,14 @@ def site_check(browser, url):
             expected,
         ]
         assert page.locator(".launch [aria-pressed=true]").count() == 1
+    page.locator('a[href="alerts.html"]').click()
+    assert page.locator("details").count() == 4
+    page.locator("#review").check()
+    assert page.locator("details:visible").count() == 1
+    page.locator("details:visible summary").click()
+    assert page.locator("li:visible").count() == 2
+    page.locator("#deny").check()
+    assert page.locator("details:visible").count() == 3
     assert not errors, errors
     page.close()
 

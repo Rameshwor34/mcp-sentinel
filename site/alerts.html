@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Alert groups | MCP Sentinel</title>
+<style>
+body{background:#edf5f4;color:#102731;max-width:850px;margin:3rem auto;padding:0 5%;font:16px/1.55 system-ui;overflow-wrap:anywhere}
+header{color:#006754;font-weight:700}h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.04em;margin:.5rem 0}
+details{background:white;border-radius:10px;border-left:5px solid #a34228;padding:1rem 1.25rem;margin:12px 0}
+.review{border-color:#bf8005}summary,label{cursor:pointer}span,small{display:block;color:#47616c}
+code{display:block;color:#006754;margin-top:1rem}li{margin:.4rem 0}
+input{accent-color:#006754}label{display:inline-block;padding:8px 10px;margin:4px;border:1px solid #a8c6bf;border-radius:8px}
+input:checked+label{background:#063c38;color:white}#deny:checked~.review,#review:checked~.deny{display:none}
+</style></head><body><header>MCP Sentinel / Fictional demonstration</header>
+<h1>10 alerts in 4 groups</h1>
+<p>Events with the same server, tool, decision and rule stay together until a gap exceeds five minutes. Open a group to review guidance and individual events in UTC.</p>
+<input type="radio" name="type" id="all" checked><label for="all">All groups</label>
+<input type="radio" name="type" id="deny"><label for="deny">Denied (3)</label>
+<input type="radio" name="type" id="review"><label for="review">Review (1)</label>
+<details class="deny"><summary><b>Tool definition unconfirmed</b> · 1 alerts
+        <span>docs / read_document · DENY</span>
+        <small>Latest 2026-01-01T10:09:00+00:00</small></summary>
+        <code>tool_manifest_required</code><p>Refresh tools/list in this session. Compare the returned definition and SHA-256 with the reviewed policy and stored pin.</p><ol><li><time>2026-01-01T10:09:00+00:00</time> · Event demo-9 · Trace session-3</li></ol></details><details class="review"><summary><b>Human review required</b> · 2 alerts
+        <span>docs / write_document · REQUIRE_HITL</span>
+        <small>Latest 2026-01-01T10:08:00+00:00</small></summary>
+        <code>tainted_sink_hitl</code><p>Follow the trace back to the untrusted input. Confirm the intended action and destination with the approver.</p><ol><li><time>2026-01-01T10:07:00+00:00</time> · Event demo-7 · Trace session-2</li><li><time>2026-01-01T10:08:00+00:00</time> · Event demo-8 · Trace session-2</li></ol></details><details class="deny"><summary><b>Upstream paused</b> · 3 alerts
+        <span>docs / write_document · DENY</span>
+        <small>Latest 2026-01-01T10:06:00+00:00</small></summary>
+        <code>upstream_circuit_open</code><p>Check upstream health and recent transport failures. After 30 seconds the gateway admits one recovery request.</p><ol><li><time>2026-01-01T10:04:00+00:00</time> · Event demo-4 · Trace session-1</li><li><time>2026-01-01T10:05:00+00:00</time> · Event demo-5 · Trace session-1</li><li><time>2026-01-01T10:06:00+00:00</time> · Event demo-6 · Trace session-2</li></ol></details><details class="deny"><summary><b>Repeated request stopped</b> · 4 alerts
+        <span>docs / write_document · DENY</span>
+        <small>Latest 2026-01-01T10:03:00+00:00</small></summary>
+        <code>duplicate_request</code><p>Check the original operation&#x27;s outcome before issuing a new key. A timeout can leave the outcome unknown.</p><ol><li><time>2026-01-01T10:00:00+00:00</time> · Event demo-0 · Trace session-0</li><li><time>2026-01-01T10:01:00+00:00</time> · Event demo-1 · Trace session-0</li><li><time>2026-01-01T10:02:00+00:00</time> · Event demo-2 · Trace session-0</li><li><time>2026-01-01T10:03:00+00:00</time> · Event demo-3 · Trace session-1</li></ol></details></body></html>

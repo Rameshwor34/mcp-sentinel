@@ -157,5 +157,30 @@ def render():
     )
 
 
+def alert_example():
+    from cli.desktop import alert_report
+
+    rows = []
+    for n, rule in enumerate(
+        ["duplicate_request"] * 4
+        + ["upstream_circuit_open"] * 3
+        + ["tainted_sink_hitl"] * 2
+        + ["tool_manifest_required"]
+    ):
+        rows.append(
+            dict(
+                server_id="docs",
+                tool_name="write_document" if n < 9 else "read_document",
+                ts=f"2026-01-01T10:0{n}:00Z",
+                event_id=f"demo-{n}",
+                trace_id=f"session-{n // 3}",
+                decision="REQUIRE_HITL" if rule == "tainted_sink_hitl" else "DENY",
+                rule_id=rule,
+            )
+        )
+    return alert_report(rows, demo=True)
+
+
 if __name__ == "__main__":
+    (ROOT / "site" / "alerts.html").write_text(alert_example(), encoding="utf8")
     (ROOT / "site" / "example.js").write_text(render(), encoding="utf8")

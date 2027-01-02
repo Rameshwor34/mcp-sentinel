@@ -30,6 +30,26 @@ LIMIT = 5000
 
 # Text stays local. A snapshot can select a known rule, never supply advice.
 RULE_GUIDES = {
+    "duplicate_request": (
+        "Repeated request stopped",
+        "Check the original operation's outcome before issuing a new key. A timeout can leave the outcome unknown.",
+    ),
+    "invalid_idempotency_key": (
+        "Request key missing or invalid",
+        "Send one Idempotency-Key header with 8 to 128 approved characters. Reuse the original key for retries.",
+    ),
+    "upstream_circuit_open": (
+        "Upstream paused",
+        "Check upstream health and recent transport failures. After 30 seconds the gateway admits one recovery request.",
+    ),
+    "key_storage_unavailable": (
+        "Key store unavailable",
+        "Check SQLite permissions, free space and database availability before resuming calls.",
+    ),
+    "key_capacity": (
+        "Key store full",
+        "Wait for earlier reservations to expire and review call volume. Preserve active reservations.",
+    ),
     "emergency_read_only": (
         "Write freeze active",
         "Check the incident status. Only reviewed read-only tools with a confirmed manifest can run during a freeze.",
@@ -220,6 +240,68 @@ tr{{break-inside:avoid}}th:last-child{{width:13%}}small{{display:block;color:#42
 <tbody>{timeline}</tbody></table></body></html>"""
 
 
+def alert_groups(rows):
+    groups = []
+    active = {}
+    for row in sorted(rows, key=lambda r: timestamp(r["ts"])):
+        if row["decision"] not in ("DENY", "REQUIRE_HITL"):
+            continue
+        key = tuple(row[k] for k in ("server_id", "tool_name", "decision", "rule_id"))
+        group = active.get(key)
+        if (
+            not group
+            or (timestamp(row["ts"]) - timestamp(group[-1]["ts"])).total_seconds() > 300
+        ):
+            group = active[key] = []
+            groups.append(group)
+        group.append(row)
+    return sorted(groups, key=lambda g: timestamp(g[-1]["ts"]), reverse=True)
+
+
+def alert_report(rows, demo=False, limited=False):
+    groups = alert_groups(rows)
+    counts = Counter(g[0]["decision"] for g in groups)
+    cards = []
+    for group in groups:
+        row = group[0]
+        title, advice = rule_guide(row["rule_id"])
+        kind = "deny" if row["decision"] == "DENY" else "review"
+
+        def show(value):
+            return escape(str(value))
+
+        timeline = "".join(
+            f"<li><time>{timestamp(r['ts']).isoformat()}</time> · Event {show(r['event_id'])} · Trace {show(r['trace_id'])}</li>"
+            for r in group
+        )
+        cards.append(f"""<details class="{kind}"><summary><b>{show(title)}</b> · {len(group)} alerts
+        <span>{show(row["server_id"])} / {show(row["tool_name"])} · {show(row["decision"])}</span>
+        <small>Latest {timestamp(group[-1]["ts"]).isoformat()}</small></summary>
+        <code>{show(row["rule_id"])}</code><p>{show(advice)}</p><ol>{timeline}</ol></details>""")
+    scope = "Fictional demonstration" if demo else "Filtered event metadata"
+    if limited:
+        scope += " · Source truncated at 5,000 rows"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Alert groups | MCP Sentinel</title>
+<style>
+body{{background:#edf5f4;color:#102731;max-width:850px;margin:3rem auto;padding:0 5%;font:16px/1.55 system-ui;overflow-wrap:anywhere}}
+header{{color:#006754;font-weight:700}}h1{{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.04em;margin:.5rem 0}}
+details{{background:white;border-radius:10px;border-left:5px solid #a34228;padding:1rem 1.25rem;margin:12px 0}}
+.review{{border-color:#bf8005}}summary,label{{cursor:pointer}}span,small{{display:block;color:#47616c}}
+code{{display:block;color:#006754;margin-top:1rem}}li{{margin:.4rem 0}}
+input{{accent-color:#006754}}label{{display:inline-block;padding:8px 10px;margin:4px;border:1px solid #a8c6bf;border-radius:8px}}
+input:checked+label{{background:#063c38;color:white}}#deny:checked~.review,#review:checked~.deny{{display:none}}
+</style></head><body><header>MCP Sentinel / {scope}</header>
+<h1>{sum(map(len, groups))} alerts in {len(groups)} groups</h1>
+<p>Events with the same server, tool, decision and rule stay together until a gap exceeds five minutes. Open a group to review guidance and individual events in UTC.</p>
+<input type="radio" name="type" id="all" checked><label for="all">All groups</label>
+<input type="radio" name="type" id="deny"><label for="deny">Denied ({counts["DENY"]})</label>
+<input type="radio" name="type" id="review"><label for="review">Review ({counts["REQUIRE_HITL"]})</label>
+{"".join(cards)}</body></html>"""
+
+
 class Viewer:
     def __init__(self, root):
         import tkinter as tk
@@ -328,6 +410,9 @@ class Viewer:
         self.verify_button.pack(side="left")
         tk.Label(checks, textvariable=self.verify_label, bg=bg, fg=fg).pack(
             side="left", padx=10
+        )
+        ttk.Button(checks, text="Save alert groups", command=self.save_groups).pack(
+            side="right", padx=6
         )
         ttk.Button(checks, text="View trace", command=self.show_trace).pack(
             side="right"
@@ -750,6 +835,30 @@ class Viewer:
         body.see("chosen")
         body.focus_set()
         return window
+
+    def save_groups(self):
+        from tkinter import filedialog
+
+        if not any(
+            row["decision"] in ("DENY", "REQUIRE_HITL") for row in self.filtered
+        ):
+            self.info.set("No denied or review events in this selection.")
+            return
+        name = filedialog.asksaveasfilename(
+            title="Save grouped alert metadata",
+            defaultextension=".html",
+            confirmoverwrite=False,
+        )
+        if name:
+            try:
+                with Path(name).open("x", encoding="utf8") as stream:
+                    stream.write(alert_report(self.filtered, self.demo, self.limited))
+            except OSError:
+                self.info.set("Choose an unused filename in a writable folder.")
+            else:
+                self.info.set(
+                    "Saved grouped alerts. Review identifiers before sharing."
+                )
 
     def save(self):
         from tkinter import filedialog

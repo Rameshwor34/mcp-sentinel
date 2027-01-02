@@ -109,6 +109,9 @@ def test_window(tmp_path, monkeypatch):
         assert len(viewer.filtered) == 8
         viewer.tree.selection_set("0")
         window = viewer.show_trace()
+        output = tmp_path / "alerts.html"
+        viewer.save_groups()
+        assert "Fictional demonstration" in output.read_text(encoding="utf8")
         output = tmp_path / "demo.json"
         viewer.save()
         assert viewer.load(output) and viewer.demo
@@ -238,3 +241,27 @@ def test_related_decision_navigation(tmp_path):
         assert viewer.next_rule.instate(["disabled"])
     finally:
         root.destroy()
+
+
+def test_alert_groups():
+    from cli.desktop import alert_report, alert_groups
+    from tools.site_model import alert_example, ROOT
+
+    assert (ROOT / "site/alerts.html").read_text(encoding="utf8") == alert_example()
+    base = dict(
+        tool_name="<img>",
+        server_id="docs",
+        event_id="1",
+        trace_id="a",
+        decision="DENY",
+        rule_id="duplicate_request",
+        args_redacted={"hidden": "private marker"},
+    )
+    rows = [dict(base, ts=f"2026-01-01T00:{m:02}:00Z") for m in (11, 5, 0)]
+    rows.extend([dict(rows[0], server_id="other"), dict(rows[0], decision="ALLOW")])
+    assert sorted(map(len, alert_groups(rows))) == [1, 1, 2]
+    html = alert_report(rows, limited=True)
+    assert "4 alerts in 3 groups" in html and "truncated" in html
+    assert (
+        "<img>" not in html and "&lt;img&gt;" in html and "private marker" not in html
+    )
