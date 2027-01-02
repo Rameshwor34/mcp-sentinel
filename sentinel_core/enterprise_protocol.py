@@ -31,11 +31,12 @@ Zero-dependency Python 3.12+ implementations covering:
 
 from __future__ import annotations
 
+import json
+import math
 import os
 import re
 import ssl
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -103,8 +104,21 @@ def extract_grpc_metadata(metadata: List[Tuple[str, str]]) -> Dict[str, str]:
 # 80. MCP Resources Policy Guard
 # ---------------------------------------------------------------------------
 def check_resource_uri_access(uri: str, allowed_prefixes: List[str]) -> Tuple[bool, str]:
-    if ".." in uri:
-        return False, "resource_path_traversal"
+    from urllib.parse import unquote
+    # Reject ambiguous and repeatedly encoded path components in restricted mode.
+    decoded = uri
+    for _ in range(4):
+        if ".." in decoded or "\\" in decoded or any(ord(c)<32 for c in decoded):
+            return False, "resource_path_traversal"
+        try:
+            value = unquote(decoded, errors="strict")
+        except UnicodeError:
+            return False, "resource_invalid_encoding"
+        if value == decoded:
+            break
+        decoded = value
+    else:
+        return False, "resource_invalid_encoding"
     if any(uri.startswith(p) for p in allowed_prefixes):
         return True, "ok"
     return False, "resource_uri_denied"
@@ -197,13 +211,61 @@ def negotiate_mcp_version(requested: str, supported: List[str], min_allowed: str
 # ---------------------------------------------------------------------------
 # 87. Strict JSON-RPC 2.0 Framing & Size Limiter
 # ---------------------------------------------------------------------------
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return result
+
+
+def _finite_number(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("non-finite number")
+    return number
+
+
+def decode_frame(raw: bytes, max_bytes: int = 2_097_152) -> Dict[str, Any]:
+    """Decode exactly one unambiguous MCP JSON-RPC envelope."""
+    if len(raw) > max_bytes:
+        raise ValueError("jsonrpc_frame_too_large")
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields,
+                     parse_float=_finite_number, parse_constant=_finite_number)
+    valid, reason = validate_jsonrpc_frame(raw, obj, max_bytes)
+    if not valid:
+        raise ValueError(reason)
+    # SQLite and the transport both require well-formed Unicode strings.
+    json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    return obj
+
+
 def validate_jsonrpc_frame(raw_bytes: bytes, payload: Any, max_bytes: int = 2_097_152) -> Tuple[bool, str]:
     if len(raw_bytes) > max_bytes:
         return False, "jsonrpc_frame_too_large"
     if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
         return False, "invalid_jsonrpc_version"
-    if "method" in payload and not isinstance(payload["method"], str):
-        return False, "invalid_jsonrpc_method"
+    if sum(key in payload for key in ("method", "result", "error")) != 1:
+        return False, "ambiguous_jsonrpc_message"
+    if "id" in payload and type(payload["id"]) not in (int, str):
+        if payload["id"] is not None or "error" not in payload:
+            return False, "invalid_jsonrpc_id"
+    if "method" in payload:
+        method = payload["method"]
+        if not isinstance(method, str) or not method.strip():
+            return False, "invalid_jsonrpc_method"
+        if "params" in payload and not isinstance(payload["params"], dict):
+            return False, "invalid_mcp_parameters"
+        if method in ("initialize", "tools/call", "resources/read", "resources/subscribe",
+                      "resources/unsubscribe", "prompts/get", "sampling/createMessage",
+                      "elicitation/create", "roots/list") and "id" not in payload:
+            return False, "missing_request_id"
+    elif "id" not in payload:
+        return False, "missing_response_id"
+    elif "error" in payload:
+        error = payload["error"]
+        if (not isinstance(error, dict) or type(error.get("code")) is not int
+                or not isinstance(error.get("message"), str)):
+            return False, "invalid_jsonrpc_error"
     return True, "ok"
 
 

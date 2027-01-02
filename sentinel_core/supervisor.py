@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 
+from .enterprise_protocol import decode_frame
 from .gateway import SentinelGatewayProcessor
 from .traffic import Scheduler, Job
 
@@ -342,7 +343,7 @@ def run(
                     draining = ms() + drain_ms
                 continue
             last = ms()
-            message = json.loads(raw)
+            message = decode_frame(raw, frame)
             if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
                 raise ValueError("invalid frame")
             ident = message.get("id")
@@ -362,7 +363,12 @@ def run(
                                 message["result"].get("capabilities", {})
                             ),
                         )
-                reply(processor.process_server_message(message))
+                outgoing, rejection = processor.route_server_message(message)
+                if rejection is not None:
+                    if not closing:
+                        forward(rejection)
+                else:
+                    reply(outgoing)
                 continue
             method = message.get("method")
             if draining is not None and method:
@@ -409,7 +415,11 @@ def run(
             ):
                 emit("cancelled_queued")
             elif not closing:
-                forward(message)
+                allowed, denial = processor.process_client_message(message)
+                if denial is not None:
+                    reply(denial)
+                elif allowed is not None:
+                    forward(allowed)
     except (
         ValueError,
         KeyError,

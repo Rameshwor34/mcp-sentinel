@@ -526,7 +526,17 @@ def enterprise():
                     evidence="numbered reference" if notes[ident] else "section only",
                 )
             )
+    protocol = [
+        "sentinel_core/gateway.py",
+        "sentinel_core/policy.py",
+        "sentinel_core/supervisor.py",
+    ]
     for ident, sources, name in [
+        (80, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
+        (81, protocol, "test_prompt_template_inspection_flags_hidden_unicode"),
+        (82, protocol, "test_stdio_proxy_governs_resource_and_sampling"),
+        (83, protocol, "test_exact_roots_and_policy_replacement"),
+        (84, protocol, "test_reverse_request_validation"),
         (9, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
         (65, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
         (97, ["sentinel_core/http_gateway.py", "cli/main.py"], "test_upstream_tls"),
@@ -566,7 +576,12 @@ def enterprise():
             "test_upstream_tls": "tests/test_http_isolation.py",
             "test_frame_boundaries": "tests/test_http_isolation.py",
             "test_subjects": "tests/test_http_isolation.py",
-        }.get(name, "tests/test_gateway_controls.py")
+        }.get(
+            name,
+            "tests/test_protocol_coverage.py"
+            if sources is protocol
+            else "tests/test_gateway_controls.py",
+        )
         row["tests"].append(test)
         line = next(
             i

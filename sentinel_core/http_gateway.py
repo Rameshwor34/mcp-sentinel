@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, Optional
 
 from .auth import OAuth2ResourceVerifier, build_rfc9728_metadata
 from .enterprise_audit_compliance import issue_signed_receipt
-from .enterprise_protocol import build_custom_ca_context, validate_jsonrpc_frame
+from .enterprise_protocol import build_custom_ca_context, decode_frame, validate_jsonrpc_frame
 from .gateway import SentinelGatewayProcessor
 from .ratelimit import KillSwitch, TokenBucketLimiter
 
@@ -110,7 +110,7 @@ def make_http_gateway_handler(
             raw = resp.read(max_frame_bytes + 1)
             if len(raw) > max_frame_bytes:
                 raise ValueError("response too large")
-            return json.loads(raw.decode("utf-8"))
+            return decode_frame(raw, max_frame_bytes)
 
     send_fn = upstream_sender or _default_send
 
@@ -219,14 +219,7 @@ def make_http_gateway_handler(
                 self._body_read = True
                 if len(raw) != length:
                     raise ValueError("incomplete request")
-                msg = json.loads(raw.decode("utf-8"))
-                frame_ok, frame_reason = validate_jsonrpc_frame(raw, msg, max_bytes=max_frame_bytes)
-                if not frame_ok:
-                    self._send_json(
-                        {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None, "error": {"code": -32600, "message": frame_reason}},
-                        status=400,
-                    )
-                    return
+                msg = decode_frame(raw, max_frame_bytes)
             except Exception:
                 self._send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status=400)
                 return
@@ -251,8 +244,10 @@ def make_http_gateway_handler(
             # 5. Forward to upstream & inspect response
             try:
                 upstream_resp = send_fn(fwd or msg)
-                if not isinstance(upstream_resp, dict):
-                    raise ValueError("expected response object")
+                if not validate_jsonrpc_frame(b"", upstream_resp, max_frame_bytes)[0]:
+                    raise ValueError("invalid response")
+                if "method" in upstream_resp or upstream_resp.get("id") != msg.get("id"):
+                    raise ValueError("unexpected upstream message")
             except (ValueError, OSError, RecursionError, HTTPException):
                 self._send_json(
                     {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": "Invalid or unavailable upstream response"}},

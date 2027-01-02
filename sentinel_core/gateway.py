@@ -24,7 +24,7 @@ from .audit import AuditLedger
 from .dlp import redact_value
 from .egress import check_egress_policy
 from .enterprise_ai_sandbox import SpendAndLoopBreaker, inspect_ai_payload
-from .enterprise_protocol import sanitize_error_message
+from .enterprise_protocol import decode_frame, sanitize_error_message
 from .enterprise_supply_threat import CanaryToolRegistry
 from .models import Decision, SecurityEvent, ToolManifest, utc_now_iso
 from .pinning import ManifestPinStore, compute_manifest_hash
@@ -71,7 +71,6 @@ class SentinelGatewayProcessor:
         self._tool_hashes: Dict[str, str] = {}
         self._tool_pinned_ok: Dict[str, bool] = {}
         self._tool_schemas: Dict[str, Dict[str, Any]] = {}
-        self._pending_methods: Dict[Any, str] = {}
 
     def _log_decision(
         self,
@@ -89,7 +88,7 @@ class SentinelGatewayProcessor:
             ts=utc_now_iso(),
             agent_id=self.agent_id,
             server_id=self.server_id,
-            tool_name=target[:200],
+            tool_name=method if getattr(self.audit, "metadata_only", False) else target[:200],
             method=method,
             decision=decision,
             rule_id=rule_id,
@@ -144,26 +143,12 @@ class SentinelGatewayProcessor:
             0.5,
         )
 
-    def _remember_pending(self, msg: Dict[str, Any], method: str) -> None:
-        req_id = msg.get("id")
-        if req_id is None:
-            return
-        try:
-            self._pending_methods[req_id] = method
-        except TypeError:
-            return
-        if len(self._pending_methods) > 1024:
-            # Bound memory: drop the oldest pending entry.
-            self._pending_methods.pop(next(iter(self._pending_methods)))
-
-    def _pop_pending(self, msg: Dict[str, Any]) -> Optional[str]:
-        req_id = msg.get("id")
-        if req_id is None:
-            return None
-        try:
-            return self._pending_methods.pop(req_id, None)
-        except TypeError:
-            return None
+    def route_server_message(self, msg):
+        """Return (to_host, to_upstream). Replies belong to the request origin."""
+        out = self.process_server_message(msg)
+        if "method" in msg and "method" not in out and "error" in out:
+            return None, out
+        return out, None
 
     def process_client_message(self, msg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
@@ -173,10 +158,19 @@ class SentinelGatewayProcessor:
         t0 = time.perf_counter()
         method = str(msg.get("method", ""))
 
-        if method not in ("tools/call", "resources/read", "prompts/get"):
+        result = msg.get("result")
+        if "method" not in msg and isinstance(result, dict) and "roots" in result:
+            filtered = self.policy.filter_roots(result["roots"])
+            if filtered is not None:
+                changed = filtered != result["roots"]
+                self._log_decision("roots/list", "roots", Decision.ALLOW,
+                    "roots_filtered" if changed else "roots_allowed",
+                    ["Returned approved workspace roots"], (time.perf_counter()-t0)*1000)
+                return {"jsonrpc":"2.0", "id":msg.get("id"), "result":{"roots":filtered}}, None
+        if method not in ("tools/call", "resources/read", "resources/subscribe", "resources/unsubscribe", "prompts/get"):
             return msg, None
 
-        if method == "resources/read":
+        if method in ("resources/read", "resources/subscribe", "resources/unsubscribe"):
             params = msg.get("params")
             uri = params.get("uri") if isinstance(params, dict) else None
             if not isinstance(uri, str) or not uri.strip():
@@ -189,7 +183,6 @@ class SentinelGatewayProcessor:
                 method, uri, eval_res.decision, eval_res.rule_id, eval_res.reasons, total_ms
             )
             if eval_res.decision == Decision.ALLOW:
-                self._remember_pending(msg, method)
                 return msg, None
             return None, self._rpc_error(
                 msg,
@@ -214,14 +207,14 @@ class SentinelGatewayProcessor:
                 ["Prompt template request forwarded for content inspection"],
                 total_ms,
             )
-            self._remember_pending(msg, method)
             return msg, None
 
-        params = msg.get("params") or {}
-        tool_name = str(params.get("name", ""))
-        args = params.get("arguments") or {}
-        if not isinstance(args, dict):
-            args = {"_raw": str(args)}
+        params = msg.get("params")
+        if (not isinstance(params, dict) or not isinstance(params.get("name"), str)
+                or not params["name"].strip() or not isinstance(params.get("arguments", {}), dict)):
+            return None, self._rpc_error(msg, -32602, "Invalid tool parameters", {"rule_id":"invalid_params"})
+        tool_name = params["name"]
+        args = params.get("arguments", {})
 
         # Inline DLP redaction for audit logging & safe telemetry
         redacted_args, redacted_count, _ = redact_value(args)
@@ -457,6 +450,8 @@ class SentinelGatewayProcessor:
         resource, prompt and tool output content with taint labels.
         """
         server_method = msg.get("method")
+        if server_method in ("sampling/createMessage", "elicitation/create") and type(msg.get("id")) not in (int, str):
+            return self._rpc_error({"id": None}, -32600, "Missing or invalid request ID", {"rule_id":"invalid_request"})
         if isinstance(server_method, str) and msg.get("id") is not None:
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             if server_method == "sampling/createMessage":
@@ -474,6 +469,9 @@ class SentinelGatewayProcessor:
                 return msg
             if server_method == "elicitation/create":
                 message = params.get("message") if isinstance(params.get("message"), str) else ""
+                schema = params.get("requestedSchema")
+                if isinstance(schema, dict):
+                    message += " " + json.dumps(schema, ensure_ascii=False)
                 eval_res = self.policy.evaluate_elicitation(message)
                 event = self._log_decision(
                     server_method, "elicitation", eval_res.decision, eval_res.rule_id, eval_res.reasons, 0.4
@@ -487,7 +485,6 @@ class SentinelGatewayProcessor:
                     )
                 return msg
 
-        pending_method = None if isinstance(server_method, str) else self._pop_pending(msg)
 
         result = msg.get("result")
         if isinstance(result, dict) and isinstance(result.get("tools"), list):
@@ -580,9 +577,9 @@ class SentinelGatewayProcessor:
                     if isinstance(block, dict) and isinstance(block.get("text"), str):
                         if self.enable_ai_guard and self._is_suspicious_text(block["text"]):
                             self._record_taint(
-                                f"{self.server_id}:response_taint", "tools/list", "response", "response_content_tainted"
+                                f"{self.server_id}:response_taint", "tools/call", "response", "response_content_tainted"
                             )
-            if pending_method == "resources/read" and isinstance(result.get("contents"), list):
+            if isinstance(result.get("contents"), list):
                 for item in result["contents"]:
                     if isinstance(item, dict) and isinstance(item.get("text"), str):
                         if self.enable_ai_guard and self._is_suspicious_text(item["text"]):
@@ -593,7 +590,7 @@ class SentinelGatewayProcessor:
                                 "resource_content_tainted",
                             )
                             break
-            if pending_method == "prompts/get" and isinstance(result.get("messages"), list):
+            if isinstance(result.get("messages"), list):
                 for entry in result["messages"]:
                     content = entry.get("content") if isinstance(entry, dict) else None
                     text = content.get("text") if isinstance(content, dict) else None
@@ -610,6 +607,25 @@ class SentinelGatewayProcessor:
         return msg
 
 
+def _stdio_frames(stream, limit=2_097_152):
+    """Bound line reads, draining invalid overlong lines before resuming."""
+    while True:
+        raw = stream.readline(limit + 2)
+        if not raw:
+            return
+        if not raw.endswith(b"\n"):
+            while raw and not raw.endswith(b"\n"):
+                raw = stream.readline(limit + 2)
+            yield None
+            continue
+        if not raw.strip():
+            continue
+        try:
+            yield decode_frame(raw.removesuffix(b"\n").removesuffix(b"\r"), limit)
+        except (ValueError, RecursionError):
+            yield None
+
+
 def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "claude-host", *,
                     policy: Optional[PolicyEngine] = None, child_env=None, metadata_only=False) -> int:
     """Spawn an upstream MCP server over stdio and proxy JSON-RPC traffic through Sentinel Gateway."""
@@ -624,50 +640,59 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=sys.stderr,
-        text=True,
-        encoding="utf-8",
-        bufsize=1,
+        text=False,
     )
+
+    child_lock = threading.Lock()
+    host_lock = threading.Lock()
+
+    def upstream(line):
+        with child_lock:
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.write((line + "\n").encode("utf8"))
+                proc.stdin.flush()
+
+    def host(line):
+        with host_lock:
+            sys.stdout.write(line + "\n")
+            sys.stdout.flush()
+
+    invalid = json.dumps({"jsonrpc": "2.0", "id": None,
+                          "error": {"code": -32600, "message": "Invalid MCP frame"}})
 
     def pump_server_to_client() -> None:
         assert proc.stdout is not None
-        for line in proc.stdout:
-            line = line.strip()
-            if not line:
+        for msg in _stdio_frames(proc.stdout):
+            if msg is None:
+                host(invalid)
                 continue
             try:
-                msg = json.loads(line)
-                out = processor.process_server_message(msg)
-                sys.stdout.write(json.dumps(out) + "\n")
-                sys.stdout.flush()
-            except json.JSONDecodeError:
-                sys.stdout.write(line + "\n")
-                sys.stdout.flush()
+                out, rejection = processor.route_server_message(msg)
+                if rejection is not None:
+                    upstream(json.dumps(rejection))
+                else:
+                    host(json.dumps(out))
+            except BrokenPipeError:
+                return
 
     reader = threading.Thread(target=pump_server_to_client, daemon=True)
     reader.start()
 
     assert proc.stdin is not None
     try:
-        for line in sys.stdin:
-            line = line.strip()
-            if not line:
+        for msg in _stdio_frames(sys.stdin.buffer):
+            if msg is None:
+                host(invalid)
                 continue
-            try:
-                msg = json.loads(line)
-                fwd, err = processor.process_client_message(msg)
-                if err is not None:
-                    sys.stdout.write(json.dumps(err) + "\n")
-                    sys.stdout.flush()
-                elif fwd is not None:
-                    proc.stdin.write(json.dumps(fwd) + "\n")
-                    proc.stdin.flush()
-            except json.JSONDecodeError:
-                proc.stdin.write(line + "\n")
-                proc.stdin.flush()
+            fwd, err = processor.process_client_message(msg)
+            if err is not None:
+                host(json.dumps(err))
+            elif fwd is not None:
+                upstream(json.dumps(fwd))
     finally:
-        if proc.stdin:
-            proc.stdin.close()
+        with child_lock:
+            if proc.stdin:
+                proc.stdin.close()
         proc.wait(timeout=5)
         reader.join(timeout=2)
     return proc.returncode or 0

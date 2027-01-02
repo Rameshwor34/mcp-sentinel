@@ -33,6 +33,7 @@ class PolicyConfig:
     require_hitl_on_tainted_sink: bool = True
     block_sensitive_paths: bool = True
     allowed_resource_prefixes: List[str] = field(default_factory=list)  # empty = no restriction
+    allowed_root_uris: Optional[List[str]] = None
     allow_server_sampling: bool = True
     max_sampling_tokens: int = 4096
     block_sensitive_elicitation: bool = True
@@ -158,6 +159,16 @@ class PolicyEngine:
             latency_ms=(time.perf_counter() - t0) * 1000,
         )
 
+    def filter_roots(self, roots):
+        """None means no filter. An explicit empty list withholds every root."""
+        allowed = self.config.allowed_root_uris
+        if allowed is None:
+            return None
+        if not isinstance(roots, list):
+            return []
+        return [{"uri":root["uri"]} for root in roots
+                if isinstance(root,dict) and root.get("uri") in allowed]
+
     def evaluate_resource_read(self, uri: str) -> PolicyEvaluation:
         """Apply the optional resources/read URI allowlist. Empty list allows any URI."""
         t0 = time.perf_counter()
@@ -192,21 +203,14 @@ class PolicyEngine:
                 latency_ms=(time.perf_counter() - t0) * 1000,
             )
         max_tokens = params.get("maxTokens") if isinstance(params, dict) else None
-        if max_tokens is not None:
-            try:
-                requested = float(max_tokens)
-            except (TypeError, ValueError):
-                requested = -1
-            if requested < 0 or requested > self.config.max_sampling_tokens:
-                return PolicyEvaluation(
-                    decision=Decision.DENY,
-                    rule_id="sampling_max_tokens_exceeded",
-                    reasons=[
-                        f"Sampling maxTokens {max_tokens!r} outside allowed 0..{self.config.max_sampling_tokens}"
-                    ],
-                    risk_class="external_sampling",
-                    latency_ms=(time.perf_counter() - t0) * 1000,
-                )
+        if type(max_tokens) is not int or not 0 < max_tokens <= self.config.max_sampling_tokens:
+            return PolicyEvaluation(
+                decision=Decision.DENY,
+                rule_id="sampling_max_tokens_exceeded",
+                reasons=["Sampling requires a positive integer token count within the policy cap"],
+                risk_class="external_sampling",
+                latency_ms=(time.perf_counter() - t0) * 1000,
+            )
         return PolicyEvaluation(
             decision=Decision.ALLOW,
             rule_id="sampling_allowed",
@@ -267,11 +271,28 @@ def policy_from_mapping(data):
         ):
             raise ValueError("expected resource prefix list")
         settings["allowed_resource_prefixes"] = list(prefixes)
+    if "allowed_root_uris" in settings:
+        from urllib.parse import urlsplit
+        roots = settings["allowed_root_uris"]
+        if not isinstance(roots, list):
+            raise ValueError("expected exact file URI list")
+        for uri in roots:
+            if not isinstance(uri, str) or not uri.startswith("file:///"):
+                raise ValueError("expected local file URI")
+            parsed = urlsplit(uri)
+            if (parsed.query or parsed.fragment or parsed.path.startswith("//")
+                or not check_resource_uri_access(uri, ["file:///"])[0]):
+                raise ValueError("invalid workspace root")
     cfg = PolicyConfig(**settings)
     for key, value in vars(cfg).items():
-        if key in ("max_order_usd", "max_sampling_tokens"):
+        if key == "max_sampling_tokens":
+            if type(value) is not int or value < 0:
+                raise ValueError("invalid sampling cap")
+        elif key == "max_order_usd":
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError("invalid cap")
+        elif key == "allowed_root_uris":
+            continue
         elif key == "allowed_resource_prefixes":
             if type(value) is not list:
                 raise ValueError("incorrect list type")
@@ -318,6 +339,12 @@ class ReloadingPolicy(PolicyEngine):
             )
         return engine.evaluate_tool_call(server_id, tool_name, args, pinned_match,
                                          session_tainted, taint_sources)
+
+    def filter_roots(self, roots):
+        try:
+            return load_policy(self.path).filter_roots(roots)
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            return []
 
     def evaluate_resource_read(self, uri):
         start = time.perf_counter()

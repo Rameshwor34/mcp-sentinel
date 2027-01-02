@@ -42,10 +42,12 @@ all tool calls. The UI and public playground do not configure the proxy.
 The gateway also inspects MCP resources, prompts and server-initiated requests. Add these optional keys to the same policy file:
 
 ```json
-{"default_allow_tools": true, "allowed_resource_prefixes": ["file:///workspace/"], "allow_server_sampling": false, "max_sampling_tokens": 2048, "block_sensitive_elicitation": true}
+{"default_allow_tools": true, "allowed_resource_prefixes": ["file:///workspace/"], "allowed_root_uris": ["file:///workspace"], "allow_server_sampling": false, "max_sampling_tokens": 2048, "block_sensitive_elicitation": true}
 ```
 
-* `allowed_resource_prefixes` restricts `resources/read` URIs. An empty list permits any URI. Path traversal is denied.
+* `allowed_resource_prefixes` restricts resource reads, subscriptions and unsubscriptions. Include a trailing slash when restricting a directory. An empty list permits any URI.
+* `allowed_root_uris` filters workspace roots disclosed to servers to exact local file URIs, stripping labels and extra metadata. An empty list withholds all roots. Omit this field to pass through the original response. Use OS permissions or sandboxing to restrict actual filesystem access.
+* Both stdio modes return sampling and elicitation denials to the server that asked. The HTTP proxy supports individual JSON exchanges only.
 * `allow_server_sampling` and `max_sampling_tokens` govern server-initiated `sampling/createMessage` requests.
 * `block_sensitive_elicitation` denies `elicitation/create` prompts that ask for passwords, card numbers or other secrets.
 * Suspicious text or hidden Unicode in tool, resource or prompt responses marks the session as tainted, so later writes and financial calls require review. These switches apply to both stdio and HTTP modes and reload with `--reload-policy`.
@@ -70,7 +72,7 @@ See the [500 enterprise requirements](docs/ENTERPRISE_ROADMAP_500.md#numbered-re
 sentinel http-proxy --server-id notes --upstream https://notes.example/mcp --ca-bundle ca.pem --client-cert client.pem --client-key client.key --tls13-only --metadata-only --policy-file strict.json --reload-policy
 ```
 
-Supply your own PEM files. Restrict the unencrypted client key file to the gateway account. The CA bundle replaces the default trust roots for this upstream. Redirects and compressed messages are rejected. The JSON proxy limits each request and response to 2 MiB. It does not implement resumable streaming.
+Supply your own PEM files. Restrict the unencrypted client key file to the gateway account. The CA bundle replaces the default trust roots for this upstream. Redirects and compressed messages are rejected. The HTTP and standard stdio proxies limit each JSON frame to 2 MiB. Supervised stdio defaults to 1 MiB and accepts a configurable frame_bytes limit. All three reject duplicate JSON fields, non-finite numbers and ambiguous envelopes. Standard stdio requires newline-terminated frames. It does not implement resumable streaming.
 
 These TLS options apply only to the upstream. Keep the HTTP listener on loopback. To verify incoming bearer tokens, set `--signing-secret-file` to a protected UTF-8 file with one high-entropy HS256 secret (32 to 4,096 bytes) and `--audience` to the expected resource identifier. The secret is loaded at startup. Without a signing secret, the listener accepts anonymous requests. With verification enabled, each subject has its own trace, call budget and taint state for the lifetime of this process. Manifest pins remain shared for the server. At 1,024 distinct subjects, the gateway rejects new subjects instead of discarding history. Unauthenticated traffic uses a single identity. This is single-process state, with no cross-replica synchronization.
 
