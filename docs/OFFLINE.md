@@ -324,3 +324,25 @@ python -m cli.main deliveries pending.json
 ```
 
 Edit mapping from destination field to fictional event key, required field names, destination labels and response sequences in the sample. Destinations are diagram labels. The transport connects only to a temporary local HTTP listener. The literal disconnect simulates an interrupted response. A response sequence defaults to success once exhausted. Expected_order optionally asserts successful delivery order. Repeat --select to exercise specific IDs. Queue exports retain unselected and failed entries. Batch sizing is a preview. The dispatcher delivers individual signed messages.
+
+## Maintenance and graph planning
+
+For items 301â€“340 add --folder NEW_FOLDER to investigate. Open timeline.html to select values and remove active filters. The folder also contains an event reference index and a case.json sidecar for private notes and bookmarks. Files include identifiers. Store them privately.
+
+```powershell
+python -m cli.main maintenance archive.db --verify --progress --history checks.db --dry-run
+python -m cli.main maintenance archive.db --backups private-copies --count 2 --interval 60
+python -m cli.main maintenance --benchmark 100
+```
+
+Use a separate history database. The forecast linearly extrapolates observed file size changes. Short intervals may give misleading estimates. The dry run rehearses native schema initializers on a temporary copy only. The compatibility check expects Sentinel user_version 0. Explicit --checkpoint performs a passive WAL checkpoint on the supplied database and can write pages. Backup schedules run in the foreground with a delay in seconds between copies. Use count zero to list local copies only. Snapshots contain all original records. The disposable benchmark measures insert, lock acquisition and commit durations on this machine.
+
+For items 341â€“380 generate a worksheet from the reference graph and open the resulting standalone page.
+
+```powershell
+python -m cli.main plan --example --out worksheet.json
+python -m cli.main plan worksheet.json --html graph.html --out result.json
+python -m cli.main plan edited.json --previous result.json
+```
+
+Each workflow path is a list of adjacent node IDs. Protected paths exclude their edges from proposed cuts. Other workflow weights add a one-time loss when any edge on that path is cut. Each scenario can override weights and the utility penalty. Dependencies use cut and requires pairs. The deterministic greedy solver considers eligible changes that immediately improve its objective. It can miss a globally better combination. It uses the same six-edge path bound and highest uncertainty scale as the reference engine. Unreachable goals refer to this model. A timeout returns partial results and exit 1. The HTML budget slider selects precomputed points. Move nodes with the pointer or arrow keys, save a layout and use the minimap to navigate. No live graph or policy changes occur.

@@ -59,7 +59,7 @@ def dashboard_check(browser, root):
         ThreadingHTTPServer(("127.0.0.1", 0), server.SentinelAPIHandler) as http,
     ):
         thread = Thread(target=http.serve_forever, daemon=True)
-        http.daemon_threads=False
+        http.daemon_threads = False
         thread.start()
         try:
             page = browser.new_page(viewport={"width": 1360, "height": 900})
@@ -142,12 +142,42 @@ def dashboard_check(browser, root):
             thread.join(2)
 
 
+def plan_check(browser, root):
+    from sentinel_core import planner
+
+    source = planner.example()
+    file = root / "plan.html"
+    file.write_text(planner.render(source, planner.solve(source)), encoding="utf8")
+    page = browser.new_page()
+    page.set_default_timeout(5000)
+    page.goto(file.as_uri())
+    page.locator("#budget").focus()
+    page.keyboard.press("Home")
+    assert page.locator("#amount").inner_text() == "0"
+    page.locator("#scenario").select_option("continuity")
+    page.locator("#relation").select_option("WRITES")
+    assert page.locator("#rows tr").count() == 1
+    node = page.locator("#graph g").first
+    node.focus()
+    initial = node.get_attribute("transform")
+    page.keyboard.press("ArrowRight")
+    moved = node.get_attribute("transform")
+    assert moved != initial
+    page.locator("#save").click()
+    page.locator("#reset").click()
+    assert node.get_attribute("transform") == initial
+    page.locator("#restore").click()
+    assert node.get_attribute("transform") == moved
+    page.close()
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(
             channel=os.environ.get("BROWSER_CHANNEL", "msedge"), headless=True
         )
         editor_check(browser, Path(tmp))
+        plan_check(browser, Path(tmp))
         dashboard_check(browser, Path(tmp))
         browser.close()
         print("Browser checks passed")

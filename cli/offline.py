@@ -18,6 +18,8 @@ from sentinel_core import incidents
 from sentinel_core import reviewer
 from sentinel_core import contracts
 from sentinel_core import trends
+from sentinel_core import maintenance
+from sentinel_core import planner
 from sentinel_core import traffic
 from sentinel_core import delivery_lab
 from sentinel_core import replay_study
@@ -33,6 +35,39 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "maintenance":
+        if args.benchmark is not None:
+            return maintenance.benchmark(args.benchmark)
+        if not args.file:
+            raise ValueError("database required")
+        if args.backups:
+            return maintenance.snapshots(
+                args.file, args.backups, args.count, args.interval
+            )
+        callback = (
+            (lambda n, total: print(f"Checking row {n}/{total}", file=sys.stderr))
+            if args.progress
+            else None
+        )
+        return maintenance.health(
+            args.file,
+            log=args.history,
+            verify=args.verify,
+            progress=callback,
+            rehearse=args.dry_run,
+            checkpoint=args.checkpoint,
+        )
+    if args.action == "plan":
+        if args.example:
+            return planner.example()
+        if not args.file:
+            raise ValueError("planning inputs required")
+        data = load(args.file)
+        report = planner.solve(data, load(args.previous) if args.previous else None)
+        if args.html:
+            with args.html.open("x", encoding="utf8") as stream:
+                stream.write(planner.render(data, report))
+        return report
     if args.action == "capacity":
         if args.example:
             return traffic.fixture()
@@ -283,6 +318,8 @@ def execute(args):
             args.gap,
             load(args.case) if args.case else None,
         )
+        if args.folder:
+            report["evidence"] = archive_review.case_folder(report, args.folder)
         if args.handoff:
             with args.handoff.open("x", encoding="utf8") as stream:
                 json.dump(report["handoff"], stream, indent=2)
@@ -392,6 +429,16 @@ def run(args):
                 or any(r["header_differences"] for r in result.get("received", []))
             ):
                 return 1
+        if args.action == "plan" and not args.example and result["partial"]:
+            return 1
+        if args.action == "maintenance" and "current" in result:
+            status = result["current"]
+            if (
+                status["integrity"] != ["ok"]
+                or status["future_version"]
+                or not status.get("verification", {}).get("valid", True)
+            ):
+                return 1
         if args.action == "locks" and args.frozen and result.get("changes"):
             return 1
         if args.action == "schema-review" and any(
@@ -451,6 +498,29 @@ def register(sub):
     )
     capacity.add_argument("file", type=Path, nargs="?")
     capacity.add_argument("--example", action="store_true")
+    planning = command("plan", "Plan and review local RBCO workflow scenarios")
+    planning.add_argument("file", type=Path, nargs="?")
+    planning.add_argument("--example", action="store_true")
+    planning.add_argument("--previous", type=Path)
+    planning.add_argument("--html", type=Path)
+    maintain = command(
+        "maintenance",
+        "Check a local archive, dry-run native schema updates or schedule backups",
+    )
+    maintain.add_argument("file", nargs="?", type=Path)
+    maintain.add_argument("--history", type=Path)
+    maintain.add_argument("--verify", action="store_true")
+    maintain.add_argument("--progress", action="store_true")
+    maintain.add_argument("--dry-run", action="store_true")
+    maintain.add_argument(
+        "--checkpoint",
+        action="store_true",
+        help="run a passive checkpoint on the live file",
+    )
+    maintain.add_argument("--backups", type=Path)
+    maintain.add_argument("--count", type=int, default=1)
+    maintain.add_argument("--interval", type=float, default=60)
+    maintain.add_argument("--benchmark", type=int)
     catalog = command(
         "catalog", "Stage complete tool catalogs and review versioned native pins"
     )
@@ -648,6 +718,9 @@ def register(sub):
     )
     audit = command("investigate", "Read an audit archive without initializing tables")
     audit.add_argument("file", type=Path)
+    audit.add_argument(
+        "--folder", type=Path, help="create a private local investigation folder"
+    )
     audit.add_argument("--trace")
     audit.add_argument("--anchor", help="ISO timestamp with timezone")
     audit.add_argument(

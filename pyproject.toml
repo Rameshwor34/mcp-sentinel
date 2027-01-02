@@ -40,6 +40,7 @@ include-package-data = false
 "sentinel_core.spec" = "docs"
 
 [tool.setuptools.package-data]
+"sentinel_core" = ["planner.html"]
 "sentinel_core.suites" = ["*.json"]
 "sentinel_core.web" = ["index.html", "dashboard.js", "workspace.js", "workspace.css", "labels.json"]
 "sentinel_core.spec" = ["openapi.json"]
