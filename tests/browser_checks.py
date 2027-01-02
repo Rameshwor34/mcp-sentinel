@@ -488,6 +488,17 @@ def site_check(browser, url):
             expected,
         ]
         assert page.locator(".launch [aria-pressed=true]").count() == 1
+    page.locator('a[href="latency.html"]').click()
+    assert page.locator(".p95:visible").count() == 35
+    assert page.locator(".p95.l3:visible").count() == 1
+    page.locator("#p50").check()
+    assert page.locator(".p95:visible").count() == 0
+    assert page.locator(".p50:visible").count() == 35
+    page.locator("#p99").check()
+    assert page.locator(".p99:visible").count() == 35
+    page.set_viewport_size({"width": 320, "height": 740})
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    page.go_back()
     page.locator('a[href="alerts.html"]').click()
     assert page.locator("details").count() == 4
     page.locator("#review").check()

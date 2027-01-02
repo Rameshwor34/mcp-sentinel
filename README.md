@@ -39,6 +39,11 @@ timeline. Add impact and remediation notes in your browser and print to PDF
 before closing the page. Edits last only until reload. Reports include only
 the matching events loaded in the viewer and omit arguments and results.
 
+Choose **Latency map** to export an offline [interactive heatmap](https://rameshwor34.github.io/mcp-sentinel/latency.html).
+It groups the filtered gateway timings into four-hour UTC windows across all selected dates.
+Switch between P50, P95 and P99 and check sample counts before interpreting slow decisions.
+Missing measurements are excluded. Review server names before sharing.
+
 Use **Save alert groups** to group the filtered denials and review requests
 by server, tool, rule and decision. A gap over five minutes starts a new
 group. The offline HTML report includes event and trace identifiers. Review

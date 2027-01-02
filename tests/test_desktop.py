@@ -109,6 +109,11 @@ def test_window(tmp_path, monkeypatch):
         assert len(viewer.filtered) == 8
         viewer.tree.selection_set("0")
         window = viewer.show_trace()
+        output = tmp_path / "latency.html"
+        viewer.save_latency()
+        assert "8 measurements" in output.read_text(encoding="utf8")
+        viewer.save_latency()
+        assert "unused" in viewer.info.get()
         output = tmp_path / "alerts.html"
         viewer.save_groups()
         assert "Fictional demonstration" in output.read_text(encoding="utf8")
@@ -265,3 +270,37 @@ def test_alert_groups():
     assert (
         "<img>" not in html and "&lt;img&gt;" in html and "private marker" not in html
     )
+
+
+def test_latency_heatmap(tmp_path):
+    from sentinel_core.latency_report import render, aggregate
+    from tools.site_model import latency_example, ROOT
+
+    assert (ROOT / "site/latency.html").read_text(encoding="utf8") == latency_example()
+    base = dict(
+        server_id="<script>name",
+        ts="2026-01-01T05:00:00+02:00",
+        tool_name="private-marker",
+    )
+    file = tmp_path / "snapshot.json"
+    file.write_text(
+        json.dumps(
+            {
+                "events": [
+                    base,
+                    dict(base, gateway_latency_ms=0),
+                    dict(base, ts="2026-01-01T04:00:00Z", gateway_latency_ms=123),
+                ]
+            }
+        )
+    )
+    rows, _ = read_events(file)
+    assert aggregate(rows)["<script>name"] == [[0], [123], [], [], [], []]
+    html = render(rows, limited=True)
+    assert "2 measurements" in html and "1 missing" in html and "truncated" in html
+    assert (
+        "<script>" not in html
+        and "&lt;script&gt;" in html
+        and "private-marker" not in html
+    )
+    assert "default-src 'none'" in html

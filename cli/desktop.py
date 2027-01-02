@@ -165,7 +165,10 @@ def _read_events(path):
             for v in row.values()
         ):
             raise ValueError("invalid event fields")
-        latency = float(event.get("gateway_latency_ms", 0))
+        if row["gateway_latency_ms"] == "":
+            clean.append(row)
+            continue
+        latency = float(event["gateway_latency_ms"])
         if not math.isfinite(latency) or latency < 0:
             raise ValueError("invalid latency")
         row["gateway_latency_ms"] = latency
@@ -410,6 +413,9 @@ class Viewer:
         self.verify_button.pack(side="left")
         tk.Label(checks, textvariable=self.verify_label, bg=bg, fg=fg).pack(
             side="left", padx=10
+        )
+        ttk.Button(checks, text="Latency map", command=self.save_latency).pack(
+            side="right"
         )
         ttk.Button(checks, text="Save alert groups", command=self.save_groups).pack(
             side="right", padx=6
@@ -669,7 +675,7 @@ class Viewer:
                 if self.sort == "ts":
                     return timestamp(value)
                 return (
-                    value
+                    (value if value != "" else -1)
                     if self.sort == "gateway_latency_ms"
                     else str(value).casefold()
                 )
@@ -824,9 +830,11 @@ class Viewer:
             if event is row:
                 body.mark_set("chosen", "end-1c")
                 body.mark_gravity("chosen", "left")
+            duration = event["gateway_latency_ms"]
+            latency = "unmeasured" if duration == "" else f"{duration:.2f} ms"
             body.insert(
                 "end",
-                f"{i:02}   {event['ts']}   {event['decision']}   {event['gateway_latency_ms']:.2f} ms\n"
+                f"{i:02}   {event['ts']}   {event['decision']}   {latency}\n"
                 f"     {event['server_id']} / {event['tool_name']}   {event['rule_id']}\n"
                 f"     Event {event['event_id']}\n\n",
                 "active" if event is row else "",
@@ -835,6 +843,29 @@ class Viewer:
         body.see("chosen")
         body.focus_set()
         return window
+
+    def save_latency(self):
+        from tkinter import filedialog
+        from sentinel_core.latency_report import render
+
+        if not self.filtered:
+            self.info.set("No events selected.")
+            return
+        name = filedialog.asksaveasfilename(
+            title="Save latency map with server names",
+            defaultextension=".html",
+            confirmoverwrite=False,
+        )
+        if name:
+            try:
+                with Path(name).open("x", encoding="utf8") as stream:
+                    stream.write(render(self.filtered, self.demo, self.limited))
+            except OSError:
+                self.info.set("Choose an unused filename in a writable folder.")
+            else:
+                self.info.set(
+                    "Open the HTML map locally. Review server names before sharing."
+                )
 
     def save_groups(self):
         from tkinter import filedialog

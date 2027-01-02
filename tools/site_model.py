@@ -181,6 +181,33 @@ def alert_example():
     return alert_report(rows, demo=True)
 
 
+def latency_example():
+    from sentinel_core.latency_report import render
+
+    rows = []
+    for i, name in enumerate(
+        ["Catalog", "Documents", "Finance", "Operations", "Workspace"]
+    ):
+        for h in range(0, 24, 4):
+            for j in range(100):
+                value = (1 + (h + i) % 6) * (1 + j % 5 / 4)
+                if j >= 90:
+                    value *= 1 + (h // 4 + i) % 4
+                if i == 2 and h == 12 and j >= 93:
+                    value += 110
+                if j == 98:
+                    value += 35
+                rows.append(
+                    dict(
+                        server_id=name,
+                        ts=f"2026-01-01T{h:02}:00:00Z",
+                        gateway_latency_ms=value,
+                    )
+                )
+    return render(rows, demo=True)
+
+
 if __name__ == "__main__":
+    (ROOT / "site" / "latency.html").write_text(latency_example(), encoding="utf8")
     (ROOT / "site" / "alerts.html").write_text(alert_example(), encoding="utf8")
     (ROOT / "site" / "example.js").write_text(render(), encoding="utf8")
