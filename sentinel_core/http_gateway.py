@@ -15,10 +15,12 @@ from copy import copy
 import ipaddress
 import json
 import socket
+import signal
 import ssl
 import threading
 import uuid
 import urllib.request
+from urllib.error import URLError
 from urllib.parse import urlsplit
 from http import HTTPStatus
 from http.client import HTTPException
@@ -48,7 +50,70 @@ def listener_host(host, secret):
     return host
 
 
-class IPv6Gateway(ThreadingHTTPServer):
+class GatewayServer(ThreadingHTTPServer):
+    """Reserve a worker before creating a thread. Drain admitted calls on close."""
+
+    def __init__(self, address, handler, *, max_connections=64, idle_seconds=15, drain_seconds=30):
+        if not 1 <= max_connections <= 4096 or not 1 <= idle_seconds <= 600 or not 0 <= drain_seconds <= 3600:
+            raise ValueError("Invalid connection limits")
+        self.limit = max_connections
+        self.idle_seconds = idle_seconds
+        self.drain_seconds = drain_seconds
+        self.condition = threading.Condition()
+        self.active = 0
+        self.rejected = 0
+        self.draining = False
+        super().__init__(address, handler)
+
+    def capacity(self):
+        with self.condition:
+            return dict(active=self.active, limit=self.limit, rejected=self.rejected, draining=self.draining)
+
+    def process_request(self, request, client_address):
+        with self.condition:
+            busy = self.draining or self.active >= self.limit
+            if busy:
+                self.rejected += 1
+            else:
+                self.active += 1
+        if busy:
+            try:
+                request.setblocking(False)
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n"
+                                b"Content-Length: 0\r\nRetry-After: 1\r\n\r\n")
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            request.settimeout(self.idle_seconds)
+            super().process_request(request, client_address)
+        except Exception:
+            self.release_slot()
+            raise
+
+    def release_slot(self):
+        with self.condition:
+            self.active -= 1
+            self.condition.notify_all()
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.release_slot()
+
+    def server_close(self):
+        with self.condition:
+            self.draining = True
+            self.condition.notify_all()
+        super().server_close()
+        with self.condition:
+            self.condition.wait_for(lambda: self.active == 0, self.drain_seconds)
+
+
+class IPv6Gateway(GatewayServer):
     address_family = socket.AF_INET6
 
     def server_bind(self):
@@ -56,9 +121,9 @@ class IPv6Gateway(ThreadingHTTPServer):
         super().server_bind()
 
 
-def gateway_server(host, port, handler):
-    server = IPv6Gateway if ":" in host else ThreadingHTTPServer
-    return server((host, port), handler)
+def gateway_server(host, port, handler, **limits):
+    server = IPv6Gateway if ":" in host else GatewayServer
+    return server((host, port), handler, **limits)
 
 
 def trusted_request(server, headers, authenticated):
@@ -118,8 +183,11 @@ def make_http_gateway_handler(
     max_agents: int = 1024,
     tls_context: Optional[ssl.SSLContext] = None,
     delivery: Optional[Delivery] = None,
+    upstream_timeout: int = 15,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request handler class wired to the given security components."""
+    if not 1 <= upstream_timeout <= 600:
+        raise ValueError("Invalid upstream timeout")
     rl = limiter or TokenBucketLimiter(rate_per_sec=20.0, burst=40)
     ks = kill_switch or KillSwitch()
 
@@ -173,7 +241,7 @@ def make_http_gateway_handler(
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with opener.open(req, timeout=15) as resp:
+        with opener.open(req, timeout=upstream_timeout) as resp:
             if not identity_only(resp.headers):
                 raise ValueError("unsupported compression")
             declared = body_length(resp.headers, response=True)
@@ -225,7 +293,10 @@ def make_http_gateway_handler(
                 self._send_json(build_rfc9728_metadata(aud, [iss]))
                 return
             if self.path == "/health":
-                self._send_json({"status": "ok", "server_id": server_id, "halted": ks.is_halted(server_id)})
+                health = {"status": "ok", "server_id": server_id, "halted": ks.is_halted(server_id)}
+                if isinstance(self.server, GatewayServer):
+                    health["connections"] = self.server.capacity()
+                self._send_json(health)
                 return
             self._send_json({"error": "not_found"}, status=404)
 
@@ -337,16 +408,18 @@ def make_http_gateway_handler(
                 if "method" in upstream_resp or upstream_resp.get("id") != msg.get("id"):
                     raise ValueError("unexpected upstream message")
                 success = True
-            except (ValueError, TypeError, OSError, RecursionError, HTTPException):
+            except (ValueError, TypeError, OSError, RecursionError, HTTPException) as exc:
+                timed_out = isinstance(exc.reason if isinstance(exc, URLError) else exc, TimeoutError)
+                rule = "upstream_timeout" if timed_out else "upstream_response_unavailable"
                 with state_lock:
                     event = session._log_decision(
                         "gateway/delivery", msg.get("method", "response"), Decision.DENY,
-                        "upstream_response_unavailable", ["No usable upstream response"], 0.0,
+                        rule, ["No usable upstream response"], 0.0,
                     )
                 self._send_json(
                     session._rpc_error(msg, -32004, "Invalid or unavailable upstream response",
                                        {"rule_id": event.rule_id, "event_id": event.event_id}),
-                    status=HTTPStatus.BAD_GATEWAY,
+                    status=HTTPStatus.GATEWAY_TIMEOUT if timed_out else HTTPStatus.BAD_GATEWAY,
                 )
                 return
 
@@ -382,6 +455,7 @@ def run_http_gateway(
     redactor=DEFAULT,
     require_idempotency=False,
     circuit_breaker=False,
+    max_connections=64, idle_seconds=15, drain_seconds=30, upstream_timeout=15,
 ) -> None:
     host = listener_host(host, signing_secret)
     processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only, policy=policy, redactor=redactor)
@@ -392,13 +466,26 @@ def run_http_gateway(
     )
     delivery = Delivery(processor.audit.db_path, require_idempotency, circuit_breaker)
     handler = make_http_gateway_handler(server_id, upstream_url, processor, verifier=verifier,
-        tls_context=tls_context, delivery=delivery if require_idempotency or circuit_breaker else None)
-    httpd = gateway_server(host, port, handler)
+        tls_context=tls_context, upstream_timeout=upstream_timeout, delivery=delivery if require_idempotency or circuit_breaker else None)
+    httpd = gateway_server(host, port, handler, max_connections=max_connections,
+                           idle_seconds=idle_seconds, drain_seconds=drain_seconds)
     authority = f"[{host}]" if ":" in host else host
     print(f"MCP Sentinel HTTP Gateway for '{server_id}' listening at http://{authority}:{httpd.server_port}")
+    stopping = False
+    handlers = {}
+
+    def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
     try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down MCP Sentinel HTTP Gateway.")
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                handlers[sig] = signal.signal(sig, stop)
+        httpd.timeout = 0.25
+        while not stopping:
+            httpd.handle_request()
     finally:
+        for sig, original in handlers.items():
+            signal.signal(sig, original)
         httpd.server_close()

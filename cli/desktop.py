@@ -38,6 +38,10 @@ RULE_GUIDES = {
         "Request key missing or invalid",
         "Send one Idempotency-Key header with 8 to 128 approved characters. Reuse the original key for retries.",
     ),
+    "upstream_timeout": (
+        "Upstream timed out",
+        "Check whether the operation completed before retrying. Compare server response times with the upstream socket timeout and inspect network health.",
+    ),
     "upstream_response_unavailable": (
         "Upstream outcome unknown",
         "The response could not be delivered. Confirm the operation with the server owner before retrying a write. Check service health, response size and HTTP framing.",

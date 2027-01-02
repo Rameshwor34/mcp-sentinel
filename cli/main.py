@@ -251,6 +251,9 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
         return 2
     try:
         host = listener_host(args.host, secret)
+        if not (1 <= args.max_connections <= 4096 and 1 <= args.idle_seconds <= 600
+                and 0 <= args.drain_seconds <= 3600 and 1 <= args.upstream_timeout <= 600):
+            raise ValueError("Invalid connection or timeout limits. See http-proxy --help.")
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -258,6 +261,8 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
         tls_context=context,
         require_idempotency=args.require_idempotency,
         circuit_breaker=args.circuit_breaker,
+        max_connections=args.max_connections, idle_seconds=args.idle_seconds,
+        drain_seconds=args.drain_seconds, upstream_timeout=args.upstream_timeout,
         policy=policy,
         server_id=args.server_id,
         upstream_url=args.upstream,
@@ -649,6 +654,10 @@ def build_parser() -> argparse.ArgumentParser:
         proxy.add_argument("--policy-manifest",type=Path,help="Ed25519 manifest covering the policy file")
         proxy.add_argument("--policy-public-key",type=Path,help="Trusted Ed25519 public key PEM")
     sp_http.add_argument("--require-idempotency",action="store_true",help="Require a unique Idempotency-Key per tool call for one hour")
+    sp_http.add_argument("--max-connections", type=int, default=64, help="Concurrent client limit, 1-4096 (64)")
+    sp_http.add_argument("--idle-seconds", type=int, default=15, help="Client socket inactivity limit, 1-600 (15)")
+    sp_http.add_argument("--upstream-timeout", type=int, default=15, help="Upstream socket timeout in seconds, 1-600 (15)")
+    sp_http.add_argument("--drain-seconds", type=int, default=30, help="Wait for active calls on shutdown, 0-3600 (30)")
     sp_http.add_argument("--circuit-breaker",action="store_true",help="Pause forwarding for 30 seconds after three consecutive upstream failures")
     sp_http.set_defaults(func=_cmd_http_proxy)
 

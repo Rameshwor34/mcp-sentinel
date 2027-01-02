@@ -384,7 +384,9 @@ def test_delivery_controls(tmp_path, monkeypatch):
     with serve(handler) as address:
         assert post(address, "record", {})[0] == 400
         for n in range(3):
-            assert post(address, "record", key(n))[0] == 502
+            status, response = post(address, "record", key(n))
+            assert status == 504
+            assert response["error"]["data"]["rule_id"] == "upstream_timeout"
             if n == 0:
                 assert post(address, "record", key(n))[0] == 409
         assert post(address, "record", key(3))[0] == 503
@@ -536,6 +538,108 @@ def test_gateway_ipv6(tmp_path, monkeypatch):
             address = server.server_address[:2]
             assert post(address, "read", {"Origin": f"http://[::1]:{address[1]}"})[0] == 200
             assert post(address, "read", {"Host": "other.example"})[0] == 403
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_gateway_drain(tmp_path, monkeypatch):
+    from sentinel_core.http_gateway import gateway_server
+    import socket
+
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    started = threading.Event()
+    finish = threading.Event()
+    calls = []
+
+    def send(msg):
+        calls.append(msg)
+        started.set()
+        assert finish.wait(5)
+        return dict(jsonrpc="2.0", id=msg["id"], result={})
+
+    handler = make_http_gateway_handler(
+        "desk", "unused", SentinelGatewayProcessor("desk"), upstream_sender=send
+    )
+    server = gateway_server("127.0.0.1", 0, handler, max_connections=1, drain_seconds=4)
+    address = server.server_address
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            first = pool.submit(post, address, "read", {})
+            assert started.wait(3)
+            with socket.create_connection(address, timeout=3) as extra:
+                assert extra.recv(1024).startswith(b"HTTP/1.1 503")
+            assert len(calls) == 1
+            assert server.capacity() == dict(active=1, limit=1, rejected=1, draining=False)
+            server.shutdown()
+            closing = pool.submit(server.server_close)
+            with server.condition:
+                assert server.condition.wait_for(lambda: server.draining, 1)
+            assert not closing.done()
+            finish.set()
+            assert first.result(timeout=3)[0] == 200
+            closing.result(timeout=3)
+            assert server.capacity()["active"] == 0
+        finally:
+            finish.set()
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+
+def test_gateway_timeouts(tmp_path, monkeypatch):
+    from urllib.error import URLError
+    from cli.desktop import read_events
+
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    cmd = ["http-proxy", "--server-id", "desk", "--upstream", "http://localhost"]
+    seen = []
+    monkeypatch.setattr("cli.main.run_http_gateway", lambda **kw: seen.append(kw))
+    for key, value in [("--max-connections", "0"), ("--idle-seconds", "-1"),
+                       ("--drain-seconds", "3601"), ("--upstream-timeout", "601")]:
+        assert main(cmd + [key, value]) == 2
+    assert not seen
+    assert main(cmd + ["--upstream-timeout", "7"]) == 0
+    assert seen[0]["upstream_timeout"] == 7
+
+    def fail(self, req, timeout):
+        assert timeout == 7
+        raise URLError(TimeoutError("private"))
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", fail)
+    handler = make_http_gateway_handler(
+        "desk", "http://localhost", SentinelGatewayProcessor("desk"), upstream_timeout=7
+    )
+    with serve(handler) as address:
+        status, body = post(address, "read", {})
+        assert status == 504 and "private" not in str(body)
+        assert body["error"]["data"]["rule_id"] == "upstream_timeout"
+        assert read_events(tmp_path / "db")[0][0]["rule_id"] == "upstream_timeout"
+
+
+def test_gateway_idle_recovery(tmp_path, monkeypatch):
+    import socket
+    from sentinel_core.http_gateway import gateway_server
+
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    handler = make_http_gateway_handler("local", "unused", SentinelGatewayProcessor("local"))
+    with gateway_server("127.0.0.1", 0, handler, max_connections=1, idle_seconds=1) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with socket.create_connection(server.server_address, timeout=5) as idle:
+                assert idle.recv(1) == b""
+            with server.condition:
+                assert server.condition.wait_for(lambda: not server.active, 2)
+            conn = HTTPConnection(*server.server_address, timeout=5)
+            try:
+                conn.request("GET", "/health")
+                health = json.loads(conn.getresponse().read())
+                assert health["connections"] == dict(active=1, limit=1, rejected=0, draining=False)
+            finally:
+                conn.close()
         finally:
             server.shutdown()
             thread.join()

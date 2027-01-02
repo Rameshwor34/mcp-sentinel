@@ -165,7 +165,7 @@ def alert_example():
         ["duplicate_request"] * 4
         + ["upstream_circuit_open"] * 3
         + ["tainted_sink_hitl"] * 2
-        + ["tool_manifest_required", "upstream_response_unavailable"]
+        + ["tool_manifest_required", "upstream_response_unavailable", "upstream_timeout"]
     ):
         rows.append(
             dict(

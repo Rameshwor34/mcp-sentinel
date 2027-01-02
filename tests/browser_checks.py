@@ -516,13 +516,15 @@ def site_check(browser, url):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.go_back()
     page.locator('a[href="alerts.html"]').click()
-    assert page.locator("details").count() == 5
+    assert page.locator("details").count() == 6
     page.locator("#review").check()
     assert page.locator("details:visible").count() == 1
     page.locator("details:visible summary").click()
     assert page.locator("li:visible").count() == 2
     page.locator("#deny").check()
-    assert page.locator("details:visible").count() == 4
+    assert page.locator("details:visible").count() == 5
+    page.get_by_text("Upstream timed out").click()
+    assert page.get_by_text("Check whether the operation completed", exact=False).is_visible()
     page.get_by_text("Upstream outcome unknown").click()
     assert page.get_by_text("The response could not be delivered.", exact=False).is_visible()
     assert not errors, errors

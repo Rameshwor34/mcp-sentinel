@@ -576,3 +576,11 @@ The default listener is 127.0.0.1 on port 8430. Use `--host ::1` for IPv6 loopba
 Network-facing HTTP proxy listeners require a signing secret of at least 32 bytes after trimming whitespace. Prefer `--signing-secret-file`. Network listeners reject browser Origin headers. POST requires a valid bearer token. Health and discovery remain public. The proxy listener itself speaks plain HTTP, so keep it behind a trusted TLS terminator and restrict access. Binding :: can accept both IPv6 and IPv4 on systems with dual-stack sockets. Apply network rules to both families. These changes apply to http-proxy only.
 
 To investigate a returned event_id, open the ledger in the desktop viewer and press Ctrl+G. Paste the exact ID. The viewer searches the loaded rows across all current filters, opens the matching trace, and preserves the previous view. Duplicate IDs and unloaded events cannot be selected this way.
+
+## Bound HTTP connections and drain active calls
+
+The HTTP proxy accepts up to 64 simultaneous connections by default. Adjust with `--max-connections`. Excess connections receive a best-effort 503 and close before tool processing. Under saturation a client may see a disconnect. GET /health includes the connection limit, active connections including the probe, rejected connections since startup, and drain state.
+
+Client socket inactivity and upstream socket operations default to 15 seconds. Tune with `--idle-seconds` and `--upstream-timeout`. These limits do not impose a total execution deadline. A 504 with rule upstream_timeout means the tool outcome is unknown. Check the server before retrying a write. Use Ctrl+G in the desktop viewer to locate the returned event ID.
+
+On Ctrl+C or a handled SIGTERM the CLI stops accepting connections and waits up to 30 seconds for admitted calls. Set `--drain-seconds` to change that window. Allow additional time in the process supervisor. Forced termination or expiry can interrupt replies while upstream work continues.
