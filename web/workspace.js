@@ -4,6 +4,7 @@ const root=document.documentElement;
 const viewKey="sentinel-view-v1";
 let settings={};
 try{settings=JSON.parse(localStorage.getItem(viewKey)||"{}")}catch{}
+if(!settings||typeof settings!=="object"||Array.isArray(settings))settings={};
 let graphModel=null,labels={},current=[],pending=null,paused=false,snapshot=false,fetching=false;
 let filtered=[],sortKey="ts",direction=-1,lastFocus=null,announceTimer,printAll=false,epoch=0;
 const panels=["overview","graph","intel","inspector","eval","gov"];
@@ -82,7 +83,13 @@ function showHealth(){
 const inspector=by("events-table");
 inspector.innerHTML=[
  '<div class="filters"><label>From (local)<input id="timeFrom" type="datetime-local"></label><label>Until (local)<input id="timeTo" type="datetime-local"></label>',
- '<label>Tool or server<input id="searchTool" type="search"></label><button id="applyFilter">Apply</button><button id="undoFilter" disabled>Previous filter</button></div>',
+ '<label>Tool or server<input maxlength="128" id="searchTool" type="search"></label><button id="applyFilter">Apply</button><button id="undoFilter" disabled>Previous filter</button></div>',
+ '<details id="queries"><summary>Advanced search and saved views</summary>',
+ '<p>Match part of a field, ignoring case. Use spaces for AND, | for OR and - to exclude. Fields are tool, server, rule, decision and trace. Combine up to 12 terms.</p>',
+ '<div class="filters"><label>Expression<input id="expression" maxlength="256" placeholder="tool:write -server:test | decision:deny"></label><button id="runQuery">Apply search</button><button id="clearQuery">Clear filters</button></div>',
+ '<p>Save or link the applied filters only. Names and search terms may be sensitive. Saved views stay in this browser. Links use the local dashboard address and do not include events or credentials.</p>',
+ '<div class="filters"><label>View name<input id="viewName" maxlength="48"></label><button id="saveView">Save view</button><label>Saved views<select id="viewList"></select></label><button id="loadView">Load</button><button id="deleteView">Remove</button><button id="linkView">Create link</button></div>',
+ '<label id="viewOutput" hidden>Filter link<input readonly id="viewUrl"></label><p id="viewMessage" role="status"></p></details>',
  '<details><summary>Columns and files</summary><div id="columns" class="options"></div><div class="options"><label>Open local snapshot<input id="file" type="file" accept=".json"></label><button id="exportEvents">Save snapshot</button><button id="saveHtml">Save offline report</button><button id="live">Return to live</button></div>',
  '<p>Snapshot files contain visible event metadata and trace identifiers. They exclude arguments and response bodies.</p></details>',
  '<p class="sub" id="summary"></p><div id="events-scroll" tabindex="0" role="region" aria-label="Event list"><table aria-label="Filtered events"><thead><tr id="event-head"></tr></thead><tbody id="rows"></tbody></table></div>',
@@ -119,24 +126,100 @@ for(const key of ["density","spacing","width","language","startView"])by(key).on
  settings[key]=by(key).value;remember();prefs()
 };
 by("themeBtn").onchange=()=>{settings.theme=root.dataset.theme=by("themeBtn").value;remember()};
-const emptyFilter=()=>({from:"",to:"",tool:""});
+const emptyFilter=()=>({from:"",to:"",tool:"",expr:""});
+const fields={tool:"tool_name",server:"server_id",rule:"rule_id",decision:"decision",trace:"trace_id"};
+function compileQuery(expr){
+ if(!expr.trim())return ()=>true;
+ let terms=0;
+ const groups=expr.toLowerCase().split("|").map(group=>group.trim().split(/\s+/).map(term=>{
+   const parts=/^(-?)(tool|server|rule|decision|trace):(.+)$/.exec(term);
+   if(!parts||++terms>12)throw Error("Invalid expression");
+   const [,negative,field,text]=parts;
+   return row=>String(row[fields[field]]??"").toLowerCase().includes(text)!==Boolean(negative)
+ }));
+ return row=>groups.some(group=>group.every(test=>test(row)))
+}
+function validFilter(v){
+ if(!v||Object.keys(emptyFilter()).some(k=>typeof v[k]!=="string"||/[\x00-\x1f]/.test(v[k])))return false;
+ if(v.tool.length>128||v.expr.length>256)return false;
+ for(const date of [v.from,v.to]){
+   if(!date)continue;
+   const input=document.createElement("input");input.type="datetime-local";input.value=date;
+   if(input.value!==date||!Number.isFinite(Date.parse(date)))return false
+ }
+ try{compileQuery(v.expr)}catch{return false}
+ return !v.from||!v.to||Date.parse(v.from)<Date.parse(v.to)
+}
+const message=text=>by("viewMessage").textContent=text;
+function listViews(){
+ const list=by("viewList");list.replaceChildren();
+ for(const [i,item] of settings.views.entries())list.add(new Option(item.name,i));
+ list.disabled=by("loadView").disabled=by("deleteView").disabled=!settings.views.length
+}
+settings.views=Array.isArray(settings.views)?settings.views.filter(x=>x&&typeof x.name==="string"&&x.name.length<=48&&validFilter(x.value)).slice(0,20):[];
+listViews();
+function storeViews(views){
+ try{localStorage.setItem(viewKey,JSON.stringify({...settings,views}))}
+ catch{message("Browser storage unavailable.");return false}
+ settings.views=views;listViews();return true
+}
+by("saveView").onclick=()=>{
+ const name=by("viewName").value.trim();
+ if(!name||settings.views.some(x=>x.name===name))return message("Enter an unused name.");
+ if(settings.views.length>=20)return message("Remove a view before saving another.");
+ if(storeViews([...settings.views,{name,value:filter}])){
+   by("viewList").selectedIndex=settings.views.length-1;by("viewName").value="";message("Applied filters saved.")
+ }
+};
+by("deleteView").onclick=()=>{
+ if(storeViews(settings.views.filter((_,i)=>i!==by("viewList").selectedIndex)))message("View removed.")
+};
+by("loadView").onclick=()=>{
+ historyStack.push(filter);setFilter(settings.views[by("viewList").selectedIndex].value);message("View loaded.")
+};
+by("linkView").onclick=()=>{
+ const params=new URLSearchParams({tool:filter.tool,expr:filter.expr});
+ for(const key of ["from","to"])if(filter[key])params.set(key,timeLabel(filter[key]));
+ by("viewUrl").value=location.origin+location.pathname+"#events?"+params;
+ by("viewOutput").hidden=false;by("viewUrl").select()
+};
+function openLink(){
+ if(!location.hash.startsWith("#events?"))return;
+ document.querySelector('nav [data-tab="inspector"]').click();
+ by("queries").open=true;
+ const params=new URLSearchParams(location.hash.slice(8));
+ const next={tool:params.get("tool")||"",expr:params.get("expr")||"",from:"",to:""};
+ for(const key of ["from","to"])if(params.has(key)){
+   const raw=params.get(key),date=new Date(raw);
+   if(!Number.isFinite(+date)||date.toISOString()!==raw)return message("Invalid time in filter link.");
+   next[key]=new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+   if(Date.parse(next[key])!==+date)return message("Cannot represent this time locally.")
+ }
+ if(!validFilter(next))return message("Invalid filter link.");
+ historyStack.push(filter);setFilter(next);message("Linked filters applied to loaded events.")
+}
+window.addEventListener("hashchange",openLink);
 let filter=emptyFilter();
 function setFilter(v){
+ by("viewOutput").hidden=true;message("");by("expression").value=v.expr;
+ if(v.expr)by("queries").open=true;
  filter=v;by("timeFrom").value=v.from;by("timeTo").value=v.to;by("searchTool").value=v.tool;
  by("undoFilter").disabled=!historyStack.length;
  by("issues").replaceChildren();renderEvents()
 }
-by("applyFilter").onclick=()=>{
- const next={from:by("timeFrom").value,to:by("timeTo").value,tool:by("searchTool").value};
+by("clearQuery").onclick=()=>{historyStack.push(filter);setFilter(emptyFilter())};
+by("runQuery").onclick=by("applyFilter").onclick=()=>{
+ const next={from:by("timeFrom").value,to:by("timeTo").value,tool:by("searchTool").value,expr:by("expression").value};
  if(next.from&&next.to&&next.from>=next.to){
    by("issues").replaceChildren();const link=create("a","Choose an end after the start",by("issues"));
    link.href="#timeTo";link.onclick=()=>by("timeTo").focus();return
  }
+ if(!validFilter(next)){by("queries").open=true;message("Invalid search. Check the fields, term count and dates. Previous filters remain active.");return}
  historyStack.push(filter);setFilter(next)
 };
 by("undoFilter").onclick=()=>setFilter(historyStack.pop()||emptyFilter());
 by("reset").onclick=()=>{
- settings={};remember();prefs();historyStack.length=0;sortKey="ts";direction=-1;by("events-scroll").style.height="";
+ settings={views:settings.views};listViews();remember();prefs();historyStack.length=0;sortKey="ts";direction=-1;by("events-scroll").style.height="";
  setFilter(emptyFilter());by("checks").textContent="";drawHeader()
 };
 function visibleKeys(){return Object.keys(columns).filter(k=>!(settings.hidden||[]).includes(k))}
@@ -209,9 +292,10 @@ function breakdown(){
  }
 }
 function renderEvents(){
+ const matches=compileQuery(filter.expr);
  const from=Date.parse(filter.from),to=Date.parse(filter.to);
  filtered=current.filter(r=> (isNaN(from)||Date.parse(r.ts)>=from)&&(isNaN(to)||Date.parse(r.ts)<to)
-    && (r.tool_name+" "+r.server_id).toLowerCase().includes(filter.tool.toLowerCase()));
+    && matches(r) && (r.tool_name+" "+r.server_id).toLowerCase().includes(filter.tool.toLowerCase()));
  filtered.sort((a,b)=>direction*(sortKey==="gateway_latency_ms"?a[sortKey]-b[sortKey]:
    sortKey==="ts"?Date.parse(a.ts)-Date.parse(b.ts):a[sortKey].localeCompare(b[sortKey])));
  const denied=filtered.filter(r=>["DENY","REQUIRE_HITL"].includes(r.decision)).length;
@@ -432,6 +516,7 @@ async function start(){
  prefs();showSource();
  const startTab=[...tabs].find(btn=>btn.dataset.tab===settings.startView);
  if(startTab)startTab.click();
+ openLink();
  await refreshAll();
  setInterval(()=>{if(!snapshot&&!refreshing&&!document.hidden)update("inspector",loadEvents)},10000)
 }

@@ -24,6 +24,14 @@ or the first 5,000 snapshot rows (16 MiB file limit). Both interfaces export
 metadata that can include tool, server and trace identifiers. Review before
 sharing. The viewer does not start the gateway.
 
+In **Execution Inspector**, open **Advanced search and saved views**.
+For example, `tool:write -server:test | decision:deny` selects writes
+outside test servers plus all denied calls. Matches are case-insensitive
+substrings on the loaded rows. Save up to 20 named filters in this browser
+or create a link to the applied filters. Links carry the terms and time
+bounds in the URL fragment. Review them before sharing. The recipient needs
+their own dashboard access at the same address. Links do not load snapshots.
+
 Try `sentinel-desktop --demo` to explore fictional events without opening
 your ledger. Use `sentinel-desktop --open PATH` to start with a specific file.
 In a trace window, choose **Save printable review** to export an offline HTML

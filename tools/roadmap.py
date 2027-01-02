@@ -537,6 +537,8 @@ def enterprise():
             ["site/app.js", "tools/site_model.py", "sentinel_core/pinning.py"],
             "test_pin_review",
         ),
+        (457, ["web/workspace.js"], "dashboard_check"),
+        (458, ["web/workspace.js"], "dashboard_check"),
         (464, ["cli/desktop.py"], "test_window"),
         (85, ["sentinel_core/supervisor.py"], "test_runtime_budget"),
         (

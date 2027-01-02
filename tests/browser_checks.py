@@ -177,6 +177,37 @@ def dashboard_check(browser, root):
             assert page.locator("#rows img").count() == 0
             page.get_by_text("How to read decisions").click()
             assert page.get_by_text("ALLOW passed", exact=False).is_visible()
+            page.locator("#queries summary").click()
+            expression = "tool:write -decision:deny | decision:deny"
+            expected = (
+                sum(
+                    e["tool_name"] == "write" or e["decision"] == "DENY" for e in events
+                )
+                * 12
+            )
+            page.locator("#expression").fill(expression)
+            page.locator("#runQuery").click()
+            assert page.locator("#summary").inner_text().startswith(f"{expected} of ")
+            page.locator("#viewName").fill("Review writes")
+            page.locator("#saveView").click()
+            page.locator("#expression").fill("tool:invalid |")
+            page.locator("#runQuery").click()
+            assert "Invalid search" in page.locator("#viewMessage").inner_text()
+            assert page.locator("#summary").inner_text().startswith(f"{expected} of ")
+            page.locator("#clearQuery").click()
+            page.locator("#loadView").click()
+            assert page.locator("#expression").input_value() == expression
+            page.locator("#timeFrom").fill("2025-01-01T12:30")
+            page.locator("#runQuery").click()
+            page.locator("#linkView").click()
+            link = page.locator("#viewUrl").input_value()
+            assert (
+                "#events?" in link
+                and "not-for-export" not in link
+                and "b" * 42 not in link
+            )
+            page.locator("#clearQuery").click()
+            page.locator("#queries summary").click()
             page.locator("#searchTool").fill("write")
             page.locator("#applyFilter").click()
             assert "372" in page.locator("#summary").inner_text()
@@ -306,6 +337,14 @@ def dashboard_check(browser, root):
             page.locator("#serviceWarning").wait_for(state="hidden")
             assert "bad-response" not in page.locator("#fresh-inspector").text_content()
             page.locator('main[aria-busy="false"]').wait_for()
+            page.goto(link)
+            page.reload()
+            page.locator("#viewMessage").filter(has_text="Linked filters").wait_for()
+            assert page.locator("#expression").input_value() == expression
+            assert page.locator("#timeFrom").input_value() == "2025-01-01T12:30"
+            assert page.locator("#viewList option").inner_text() == "Review writes"
+            page.locator("#deleteView").click()
+            assert page.locator("#viewList").is_disabled()
             page.close()
             assert not errors, errors
         finally:
