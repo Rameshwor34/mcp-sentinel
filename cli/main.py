@@ -29,11 +29,9 @@ from sentinel_core.policy import PolicyConfig, PolicyEngine
 from sentinel_core.policy_compiler import compile_rbco_to_rego
 from sentinel_core.replay import replay_events_under_policy
 from sentinel_core.scanner import scan_local_clients
-from sentinel_core.server import run_server
+from sentinel_core.server import DEFAULT_SUITE, run_server
 from sentinel_core.supply_chain import generate_sbom
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
@@ -115,7 +113,19 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 def _cmd_eval(args: argparse.Namespace) -> int:
     suite_path = Path(args.suite) if args.suite else DEFAULT_SUITE
-    res = run_evaluation_suite(suite_path, compare_baselines=args.compare_baselines)
+    try:
+        res = run_evaluation_suite(suite_path, compare_baselines=args.compare_baselines,
+                                   shard=tuple(args.shard), profile=args.profile)
+    except (ValueError, OSError) as exc:
+        print(f"Evaluation failed: {exc}", file=sys.stderr)
+        return 2
+    if args.report:
+        try:
+            with Path(args.report).open("x", encoding="utf8") as stream:
+                json.dump(res, stream, indent=2)
+        except OSError as exc:
+            print(f"Cannot create report: {exc}", file=sys.stderr)
+            return 2
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -384,6 +394,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_eval = sub.add_parser("eval", help="Run reproducible RedTeam adversarial benchmark suite")
     sp_eval.add_argument("--suite", help="Path to JSON evaluation suite")
+    sp_eval.add_argument("--report", help="save JSON to a new file")
+    sp_eval.add_argument("--shard", nargs=2, type=int, default=(1,1), metavar=("PART","COUNT"))
+    sp_eval.add_argument("--profile", action="store_true", help="include timings in JSON")
     sp_eval.add_argument("--json", action="store_true")
     sp_eval.add_argument("--compare-baselines", action="store_true")
     sp_eval.add_argument("--fail-under-f1", type=float, default=None)

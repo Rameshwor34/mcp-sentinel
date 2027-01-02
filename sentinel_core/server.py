@@ -27,8 +27,15 @@ from .pinning import ManifestPinStore
 from .scanner import scan_local_clients
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEB_INDEX = REPO_ROOT / "web" / "index.html"
-DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
+ASSETS = Path(__file__).resolve().parent
+if (ASSETS / "suites").is_dir():
+    WEB_INDEX = ASSETS / "web" / "index.html"
+    DEFAULT_SUITE = ASSETS / "suites" / "mcp_attacks_v2.json"
+    OPENAPI_SPEC = ASSETS / "spec" / "openapi.json"
+else:
+    WEB_INDEX = REPO_ROOT / "web" / "index.html"
+    DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
+    OPENAPI_SPEC = REPO_ROOT / "docs" / "openapi.json"
 
 
 class SentinelAPIHandler(BaseHTTPRequestHandler):
@@ -101,7 +108,7 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/openapi.json":
-            spec_path = REPO_ROOT / "docs" / "openapi.json"
+            spec_path = OPENAPI_SPEC
             if spec_path.exists():
                 self._send_json(json.loads(spec_path.read_text(encoding="utf-8")))
             else:

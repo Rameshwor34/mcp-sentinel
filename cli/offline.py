@@ -9,6 +9,7 @@ from pathlib import Path
 from sentinel_core import catalog_review, inventory, transcript
 from sentinel_core import archive_review, graph_review
 from sentinel_core.graph import build_quantai_reference_graph
+from sentinel_core.eval_harness import compare_runs
 
 
 def load(path):
@@ -17,6 +18,8 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "eval-diff":
+        return compare_runs([load(path) for path in args.files])
     if args.action == "storage-review":
         return archive_review.storage(args.file, args.baseline, args.rehearse, args.minimum_free)
     if args.action == "investigate":
@@ -89,6 +92,8 @@ def register(sub):
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
 
+    compare = command("eval-diff", "Compare chronological evaluation reports by case ID")
+    compare.add_argument("files", type=Path, nargs="+")
     inv = command("inventory", "Inspect named configs and selected profile roots without launching servers")
     inv.add_argument("files", nargs="*", type=Path)
     inv.add_argument("--home", type=Path, help="relocated user profile root")

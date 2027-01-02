@@ -75,3 +75,15 @@ edge b Uses k
 Use `--previous` for a snapshot comparison, `--hops` for the undirected neighborhood radius and repeated `--relation` flags to select edges. Routes follow edge direction and stop at five alternatives or 10,000 expansions. The report flags truncated searches. The upstream list includes all reachable predecessors.
 
 These commands address portions of roadmap items 301â€“306, 308â€“315, 318, 320â€“321, 323, 329â€“330, 334â€“335, 337, 341â€“344, 346â€“351, 355â€“356 and 358â€“360.
+
+## Evaluation reports
+
+```powershell
+python -m cli.main eval --profile --report run1.json
+python -m cli.main eval --profile --report run2.json
+python -m cli.main eval-diff run1.json run2.json
+python -m cli.main eval --shard 1 2
+python -m cli.main eval --shard 2 2
+```
+
+Reports include per-category scores, expected allow/block counts and Wilson intervals. Check denominators before interpreting scores. Shards select cases by position starting at one. Run the complete suite for release thresholds. Comparisons assume stable case IDs. Changed outcomes across identical inputs warrant investigation, while deliberate policy edits may also explain a change. Timings are nanoseconds accumulated across profiled runs. This expands items 563â€“569, 572â€“573 and 579.
