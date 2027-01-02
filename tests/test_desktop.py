@@ -1,7 +1,7 @@
 import json
 import pytest
 
-from cli.desktop import Viewer, read_events, trace_rows, verify_readonly
+from cli.desktop import Viewer, read_events, rule_guide, trace_rows, verify_readonly
 from sentinel_core.audit import AuditLedger
 from sentinel_core.models import SecurityEvent, Decision
 
@@ -162,3 +162,79 @@ def test_printable_review(tmp_path):
     assert "default-src 'none'" in html
     with pytest.raises(ValueError):
         incident_report(rows + [dict(rows[0], trace_id="other")])
+
+
+def test_policy_guidance():
+    checks = {
+        "emergency_read_only": "read-only",
+        "tool_manifest_required": "tools/list",
+        "tool_argument_constraint": "numeric limits",
+        "unexpected_tool_argument": "approved fields",
+        "manifest_drift_detected": "input schema",
+        "policy_unavailable": "verified policy",
+        "tainted_sink_hitl": "untrusted input",
+        "sensitive_path_access": "credential stores",
+        "explicit_tool_deny": "denied tools",
+        "default_deny_unlisted_tool": "permission review",
+    }
+    for rule_id, hint in checks.items():
+        title, advice = rule_guide(rule_id)
+        assert title and hint in advice
+    # The viewer supplies its own guidance even for imported rule names.
+    assert rule_guide("untrusted advice") == rule_guide("")
+    assert "untrusted advice" not in " ".join(rule_guide("untrusted advice"))
+
+
+def test_related_decision_navigation(tmp_path):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no graphical display")
+    root.withdraw()
+    try:
+        viewer = Viewer(root)
+        viewer.load_demo()
+        assert root.bind("<F3>") and root.bind("<Shift-F3>")
+        assert viewer.next_rule.instate(["disabled"])
+        viewer.decision.set("DENY")
+        viewer.tree.selection_set("0")
+        root.update()
+        assert "freeze" in viewer.guide_title.get()
+        assert viewer.previous_rule.instate(["disabled"])
+        viewer.tree.selection_set("1")
+        root.update()
+        assert "tools/list" in viewer.guide_text.get()
+        assert viewer.rule_count.get().endswith("1 of 2")
+        viewer.next_rule.invoke()
+        root.update()
+        assert viewer.tree.selection() == ("2",)
+        assert viewer.rule_count.get().endswith("2 of 2")
+        viewer.next_rule.invoke()
+        assert viewer.tree.focus() == "1"
+        viewer.previous_rule.invoke()
+        assert viewer.tree.selection() == ("2",)
+
+        chosen = viewer.filtered[2]
+        viewer.order("ts")
+        assert viewer.tree.selection() == ("0",)
+        assert viewer.filtered[0] is chosen
+        viewer.search.set(chosen["event_id"])
+        assert viewer.filtered == [chosen]
+        assert viewer.rule_count.get().endswith("1 of 1")
+        assert viewer.next_rule.instate(["disabled"])
+        viewer.search.set("no-match")
+        assert not viewer.tree.selection() and not viewer.rule_count.get()
+        assert viewer.move_related(1) == "break"
+        viewer.search.set("")
+        viewer.tree.selection_set("0")
+        source = tmp_path / "snapshot.json"
+        source.write_text(json.dumps({"events": [dict(chosen, rule_id="")]}))
+        assert viewer.load(source)
+        assert not viewer.tree.selection() and not viewer.rule_count.get()
+        viewer.tree.selection_set("0")
+        root.update()
+        assert viewer.guide_title.get() == rule_guide("")[0]
+        assert viewer.next_rule.instate(["disabled"])
+    finally:
+        root.destroy()

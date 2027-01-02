@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sentinel_core.planner import example, solve
 from sentinel_core.pinning import compute_manifest_hash
-from sentinel_core.policy import PolicyEngine
+from sentinel_core.policy import PolicyEngine, policy_from_mapping
 
 
 def manifest_examples():
@@ -45,6 +45,46 @@ def manifest_examples():
     return rows
 
 
+def freeze_example():
+    digest = manifest_examples()[0]["hash"]
+    profile = dict(
+        default_allow_tools=False,
+        allowed_tools=["docs::read_document", "docs::write_document"],
+        emergency_read_only=True,
+        tool_controls={
+            "docs": {
+                "read_document": dict(
+                    access="read_only",
+                    manifest_sha256=digest,
+                    arguments={"path": {"required": True, "enum": ["notes.md"]}},
+                    reject_extra=True,
+                ),
+                "write_document": dict(access="mutating"),
+            }
+        },
+    )
+    samples = []
+    for frozen in (False, True):
+        engine = policy_from_mapping({**profile, "emergency_read_only": frozen})
+        cases = []
+        for label, name, path in [
+            ("Read notes.md", "read_document", "notes.md"),
+            ("Read payroll.csv", "read_document", "payroll.csv"),
+            ("Write notes.md", "write_document", "notes.md"),
+        ]:
+            result = engine.evaluate_tool_call(
+                "docs",
+                name,
+                {"path": path},
+                observed_hash=digest if name == "read_document" else "",
+            )
+            cases.append(
+                dict(label=label, decision=result.decision.value, rule=result.rule_id)
+            )
+        samples.append(cases)
+    return dict(profile=profile, samples=samples)
+
+
 def render():
     data = example()
     result = solve(data)
@@ -69,7 +109,11 @@ def render():
         "const sentinelExample = "
         + json.dumps(
             dict(
-                nodes=nodes, edges=edges, choices=choices, manifests=manifest_examples()
+                nodes=nodes,
+                edges=edges,
+                choices=choices,
+                manifests=manifest_examples(),
+                freeze=freeze_example(),
             ),
             indent=2,
         )

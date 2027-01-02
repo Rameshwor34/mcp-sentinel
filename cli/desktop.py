@@ -28,6 +28,84 @@ COLUMNS = {
 }
 LIMIT = 5000
 
+# Text stays local. A snapshot can select a known rule, never supply advice.
+RULE_GUIDES = {
+    "emergency_read_only": (
+        "Write freeze active",
+        "Check the incident status. Only reviewed read-only tools with a confirmed manifest can run during a freeze.",
+    ),
+    "tool_manifest_required": (
+        "Tool definition unconfirmed",
+        "Refresh tools/list in this session. Compare the returned definition and SHA-256 with the reviewed policy and stored pin.",
+    ),
+    "tool_argument_constraint": (
+        "Argument outside policy",
+        "Check required arguments, value types, permitted choices and numeric limits in this server’s tool policy.",
+    ),
+    "unexpected_tool_argument": (
+        "Unexpected argument",
+        "Compare the caller’s argument names with the approved fields. Ask the tool owner to review any new inputs.",
+    ),
+    "manifest_drift_detected": (
+        "Manifest pin check failed",
+        "Compare the tool description and input schema with the approved version. Confirm the publisher and review changes before replacing a pin.",
+    ),
+    "policy_unavailable": (
+        "Policy could not load",
+        "Check file permissions, JSON settings and any configured signature. Restore a verified policy before retrying.",
+    ),
+    "tainted_sink_hitl": (
+        "Human review required",
+        "Follow the trace back to the untrusted input. Confirm the intended action and destination with the approver.",
+    ),
+    "sensitive_path_access": (
+        "Sensitive path requested",
+        "Check which file the task needs. Keep credential stores private and use an approved workspace file.",
+    ),
+    "explicit_tool_deny": (
+        "Tool explicitly denied",
+        "Check the denied tools for this server and the tool name. Ask the policy owner to review the request.",
+    ),
+    "default_deny_unlisted_tool": (
+        "Tool outside allowlist",
+        "Verify the server and tool names. Request a scoped permission review if the task requires access.",
+    ),
+    "policy_allow": (
+        "Policy allowed the call",
+        "Review the trace for the outcome. Permission to run a tool does not establish that it completed successfully.",
+    ),
+    "schema_validation_failed": (
+        "Input schema mismatch",
+        "Compare the caller’s argument names, types and required fields with the reviewed input schema.",
+    ),
+    "exceeds_notional_cap": (
+        "Order limit exceeded",
+        "Confirm the requested amount, currency and applicable limit with the authorized reviewer.",
+    ),
+    "canary_tool_triggered": (
+        "Decoy tool requested",
+        "Preserve the trace and notify the incident team. Review earlier calls for unexpected instructions.",
+    ),
+    "egress_ssrf_blocked": (
+        "Destination blocked",
+        "Check the requested destination against the approved network scope. Refer unexpected destinations to the network owner.",
+    ),
+    "ai_payload_blocked": (
+        "Content inspection blocked the call",
+        "Identify the input source and review the tool sequence for unexpected instructions before retrying.",
+    ),
+}
+
+
+def rule_guide(rule_id):
+    return RULE_GUIDES.get(
+        rule_id,
+        (
+            "Review recorded decision",
+            "Check the recorded rule against the policy active at the time. Use the trace to inspect related calls.",
+        ),
+    )
+
 
 def read_events(path):
     return _read_events(path)[:2]
@@ -153,6 +231,7 @@ class Viewer:
         self.ledger = False
         self.rows = []
         self.filtered = []
+        self.rule_rows = {}
         self.limited = False
         self.generation = 0
         self.verifying = False
@@ -303,8 +382,53 @@ class Viewer:
             value="Read-only   /   Ctrl+O to open   /   Ctrl+F to search   /   F5 to refresh"
         )
         tk.Label(root, textvariable=self.info, bg=bg, fg="#bad2dd", anchor="w").pack(
-            fill="x", padx=20, pady=14
+            side="bottom", fill="x", padx=20, pady=8, before=table
         )
+        panel = tk.Frame(root, bg="#102d38", padx=12, pady=8)
+        panel.pack(side="bottom", fill="x", padx=20, pady=(8, 0), before=table)
+        panel.columnconfigure(0, weight=1)
+        self.guide_title = tk.StringVar()
+        self.guide_text = tk.StringVar()
+        self.rule_count = tk.StringVar()
+        tk.Label(
+            panel,
+            textvariable=self.guide_title,
+            bg="#102d38",
+            fg=accent,
+            font=("Segoe UI", 11, "bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="ew")
+        tk.Label(
+            panel,
+            textvariable=self.rule_count,
+            bg="#102d38",
+            fg=fg,
+        ).grid(row=0, column=1, padx=8)
+        self.previous_rule = ttk.Button(
+            panel, text="Previous", command=lambda: self.move_related(-1)
+        )
+        self.previous_rule.grid(row=0, column=2, padx=4)
+        self.next_rule = ttk.Button(
+            panel, text="Next", command=lambda: self.move_related(1)
+        )
+        self.next_rule.grid(row=0, column=3)
+        guide = tk.Label(
+            panel,
+            textvariable=self.guide_text,
+            bg="#102d38",
+            fg=fg,
+            justify="left",
+            anchor="w",
+            wraplength=610,
+        )
+        guide.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        panel.bind(
+            "<Configure>", lambda e: guide.configure(wraplength=max(160, e.width - 32))
+        )
+        self.tree.bind("<<TreeviewSelect>>", self.update_guide)
+        self.update_guide()
+        root.bind("<F3>", lambda e: self.move_related(1))
+        root.bind("<Shift-F3>", lambda e: self.move_related(-1))
         root.bind("<Control-o>", lambda e: self.choose())
         root.bind("<Control-f>", lambda e: self.query.focus_set())
         root.bind("<F5>", lambda e: self.reload())
@@ -337,7 +461,11 @@ class Viewer:
                 row["decision"] = "REQUIRE_HITL"
             row["rule_id"] = {
                 "ALLOW": "policy_allow",
-                "DENY": "explicit_tool_deny",
+                "DENY": (
+                    "emergency_read_only"
+                    if row["tool_name"] == "write"
+                    else "tool_manifest_required"
+                ),
                 "REQUIRE_HITL": "tainted_sink_hitl",
             }[row["decision"]]
             self.rows.append({k: row[k] for k in COLUMNS})
@@ -392,7 +520,44 @@ class Viewer:
         self.sort = key
         self.render()
 
+    def related(self):
+        selected = self.tree.selection()
+        if not selected:
+            return [], 0
+        index = int(selected[0])
+        rule = self.filtered[index]["rule_id"]
+        group = self.rule_rows.get(rule, [])
+        return group, group.index(index) if group else 0
+
+    def update_guide(self, event=None):
+        group, position = self.related()
+        if self.tree.selection():
+            row = self.filtered[int(self.tree.selection()[0])]
+            title, advice = rule_guide(row["rule_id"])
+        else:
+            title = "Decision guide"
+            advice = "Select an event to see the policy guidance. Use F3 or Shift+F3 to move between visible events with the same rule."
+        self.guide_title.set(title)
+        self.guide_text.set(advice)
+        self.rule_count.set(
+            f"Same rule   {position + 1:,} of {len(group):,}" if group else ""
+        )
+        for button in (self.previous_rule, self.next_rule):
+            button.configure(state="normal" if len(group) > 1 else "disabled")
+
+    def move_related(self, step):
+        group, position = self.related()
+        if len(group) > 1:
+            target = str(group[(position + step) % len(group)])
+            self.tree.selection_set(target)
+            self.tree.focus(target)
+            self.tree.see(target)
+            self.tree.focus_set()
+        return "break"
+
     def render(self):
+        selection = self.tree.selection()
+        active = self.filtered[int(selection[0])] if selection else None
         query = self.search.get().casefold().strip()
         decision = self.decision.get()
         matches = [
@@ -426,7 +591,10 @@ class Viewer:
 
             self.filtered.sort(key=key, reverse=self.desc)
         self.tree.delete(*self.tree.get_children())
+        self.rule_rows.clear()
         for i, row in enumerate(self.filtered):
+            if isinstance(row["rule_id"], str) and row["rule_id"].strip():
+                self.rule_rows.setdefault(row["rule_id"], []).append(i)
             self.tree.insert(
                 "",
                 "end",
@@ -434,6 +602,12 @@ class Viewer:
                 values=list(row.values()),
                 tags=(row["decision"],),
             )
+            if row is active:
+                self.tree.selection_set(str(i))
+                self.tree.focus(str(i))
+        if self.tree.selection():
+            self.tree.see(self.tree.selection()[0])
+        self.update_guide()
         for key, title in COLUMNS.items():
             self.tree.heading(
                 key,
@@ -447,7 +621,7 @@ class Viewer:
                 + ("   /   Source truncated at 5,000" if self.limited else "")
             )
             self.info.set(
-                "Read-only   /   Enter opens a trace   /   Saved rows include trace IDs and event metadata"
+                "Enter opens a trace   /   F3 and Shift+F3 follow a rule   /   Exports include event and trace IDs"
             )
 
     def verify(self):

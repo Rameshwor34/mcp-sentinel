@@ -345,6 +345,8 @@ def dashboard_check(browser, root):
             assert page.locator("#viewList option").inner_text() == "Review writes"
             page.locator("#deleteView").click()
             assert page.locator("#viewList").is_disabled()
+            # Let the reloaded dashboard finish its SQLite-backed HTTP requests.
+            page.locator('main[aria-busy="false"]').wait_for()
             page.close()
             assert not errors, errors
         finally:
@@ -399,6 +401,24 @@ def site_check(browser, url):
         assert page.locator("#pinStatus").inner_text() == (
             "Denied" if index else "Allowed"
         )
+    from tools.site_model import freeze_example
+    from sentinel_core.policy import parse_policy
+
+    for index, cases in enumerate(freeze_example()["samples"]):
+        page.locator("#freezeSwitch").set_checked(bool(index))
+        assert page.locator("#freezeCalls strong").all_text_contents() == [
+            r["decision"] for r in cases
+        ]
+        assert page.locator("#freezeCalls code").all_text_contents() == [
+            r["rule"] for r in cases
+        ]
+    page.locator("#freezeSwitch").uncheck()
+    page.locator("#freeze summary").click()
+    with page.expect_download() as saving:
+        page.locator("#freezeDownload").click()
+    raw = saving.value.path().read_text(encoding="utf8")
+    assert parse_policy(raw).config.emergency_read_only
+    assert json.loads(raw) == freeze_example()["profile"]
     page.locator("#budget").press("Home")
     assert page.locator("#score").inner_text() == "2.2547"
     assert page.locator("#edges li").count() == 7

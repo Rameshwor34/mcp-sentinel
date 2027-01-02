@@ -265,6 +265,71 @@ Example schedule.json
 
 Write `{"mode":"pause","bookmark":"maintenance"}` to state.json to hold queued tool calls. Use run to resume and drain to finish queued work and close the upstream input. Intake is bounded. The lifecycle file records environment names, warning fingerprints, process IDs, counts, outstanding request identifiers and operator bookmarks. Keep it private. Readiness requires an initialize reply. An optional restart budget applies only to immediate failures before intake opens. Forwarded operations are never automatically retried. Queue deadlines cover waiting and policy evaluation, not upstream execution. The write timeout monitors the child input pipe. Slow readers on the host output side can still block the proxy. Each supervised process handles a single host identity. Multi-session scheduling and retry estimates are available in the capacity simulator.
 
+### Restrict tool arguments and freeze writes
+
+Add this configuration to a local policy JSON file. This example denies
+every tool call until you replace the all-zero digest with the reviewed
+definition of your own reader.
+
+```json
+{
+  "default_allow_tools": false,
+  "allowed_tools": ["docs::read_document", "docs::publish"],
+  "emergency_read_only": true,
+  "tool_controls": {
+    "docs": {
+      "read_document": {
+        "access": "read_only",
+        "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "reject_extra": true,
+        "arguments": {
+          "path": {"required": true, "enum": ["notes.md"]},
+          "limit": {"min": 1, "max": 50}
+        }
+      },
+      "publish": {"access": "mutating"}
+    }
+  }
+}
+```
+
+1. Inspect `sentinel pins list`, including the server, tool, description,
+   schema and approval history available to you. Inspect `sentinel pins drifts`.
+   Independently verify the server and its behavior. Automatic first-use pinning
+   is not operator review. Copy the reviewed `pinned_sha256` to `manifest_sha256`.
+2. Save the file as `incident.json`. Run
+   `sentinel proxy --server-id docs --policy-file incident.json --reload-policy -- python docs_server.py`
+   with your own server command. The policy also works with supervised stdio and
+   `http-proxy`. Use signed files where required and sign each replacement.
+3. Request `tools/list` in the same session before using a digest-bound tool.
+   Only matching discovery responses qualify. A fresh discovery or
+   `notifications/tools/list_changed` clears prior approvals. Read pages in
+   sequence using the returned `nextCursor`. In authenticated HTTP each subject
+   needs its own discovery. Follow the MCP [tool discovery](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
+   and [pagination](https://modelcontextprotocol.io/specification/2025-06-18/server/utilities/pagination) conventions.
+4. For a running gateway with reload enabled, atomically replace the policy
+   file to change the freeze. Validate with a fictional read and write first.
+   A missing or malformed profile denies the next evaluation. Apply changes to
+   each gateway. This cannot cancel already forwarded operations or prevent
+   direct access outside the proxy.
+
+The freeze covers `tools/call`. Only an explicitly classified reader with
+an observed matching digest can pass. Known write and high-risk names stay
+blocked. Empty controls freeze all tools. Existing deny rules and checks
+continue to apply. When the freeze is off, a configured manifest digest is
+still required. Explicitly mutating tools acquire write risk for taint checks
+and supervised timeouts without lowering a higher built-in risk tier.
+
+Argument constraints match exact top-level names. Omitted fields are optional
+unless `required` is true. Numeric bounds include both endpoints and reject
+booleans, strings and nonfinite values. Choices compare both type and value.
+`reject_extra` denies undeclared keys. A field with only `required` can
+still contain any value, including null. Apply schema checks separately.
+
+Replay uses the recorded manifest digest and redacted inputs. Earlier records
+may lack discovery context. A replay cannot prove that a historical session
+completed discovery, nor can a manifest prove server behavior.
+
 ### Pin a stdio version and bound running tools
 
 The optional `--protocol-version 2025-06-18` switch checks a single exact date

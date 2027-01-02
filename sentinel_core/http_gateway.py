@@ -75,7 +75,7 @@ def make_http_gateway_handler(
     rl = limiter or TokenBucketLimiter(rate_per_sec=20.0, burst=40)
     ks = kill_switch or KillSwitch()
 
-    # Share upstream manifest caches and ledger. Keep authenticated state per
+    # Share the pin store and audit ledger. Keep manifest reviews and taint per
     # verified subject, without evicting an agent's taint on capacity pressure.
     state_lock = threading.Lock()
     agents: dict[str, SentinelGatewayProcessor] = {}
@@ -88,6 +88,7 @@ def make_http_gateway_handler(
                 if len(agents) >= max_agents:
                     return None
                 session = copy(processor)
+                session.review = type(processor.review)()
                 session.agent_id = subject
                 session.trace_id = "tr_" + uuid.uuid4().hex[:12]
                 session.taint_sources = list(processor.taint_sources)

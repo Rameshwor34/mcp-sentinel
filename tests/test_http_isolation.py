@@ -289,3 +289,65 @@ def test_secret_file(tmp_path, monkeypatch, capsys):
     assert main(args) == 0 and seen == ["local-secret-fixture" * 2]
     output = capsys.readouterr()
     assert "local-secret-fixture" not in output.out + output.err
+
+
+def test_per_subject_manifest_review(tmp_path, monkeypatch):
+    from sentinel_core.pinning import compute_manifest_hash
+    from sentinel_core.policy import policy_from_mapping
+
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(tmp_path / "db"))
+    digest = compute_manifest_hash("desk", "lookup", "", {})
+    policy = policy_from_mapping(
+        {
+            "emergency_read_only": True,
+            "tool_controls": {
+                "desk": {"lookup": {"access": "read_only", "manifest_sha256": digest}}
+            },
+        }
+    )
+    gateway = SentinelGatewayProcessor("desk", policy=policy)
+    calls = []
+
+    def send(msg):
+        calls.append(msg["method"])
+        result = (
+            {"tools": [{"name": "lookup", "inputSchema": {}}]}
+            if msg["method"] == "tools/list"
+            else {"content": []}
+        )
+        return dict(jsonrpc="2.0", id=msg["id"], result=result)
+
+    secret = "fixture"
+    audience = "mcp://desk"
+
+    def headers(name):
+        return {
+            "Authorization": "Bearer "
+            + mint_hs256_token(secret, sub=name, aud=audience)
+        }
+
+    handler = make_http_gateway_handler(
+        "desk",
+        "unused",
+        gateway,
+        verifier=OAuth2ResourceVerifier(secret, audience),
+        upstream_sender=send,
+    )
+    with serve(handler) as address:
+        conn = HTTPConnection(*address, timeout=5)
+        try:
+            conn.request(
+                "POST",
+                "/",
+                json.dumps(dict(jsonrpc="2.0", id=5, method="tools/list")),
+                headers("alice"),
+            )
+            response = conn.getresponse()
+            assert response.status == 200
+            response.read()
+        finally:
+            conn.close()
+        assert post(address, "lookup", headers("alice"))[0] == 200
+        assert post(address, "lookup", headers("bob"))[0] == 403
+        assert post(address, "lookup", headers("alice"))[0] == 200
+        assert calls == ["tools/list", "tools/call", "tools/call"]

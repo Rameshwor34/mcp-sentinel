@@ -31,6 +31,7 @@ Zero-dependency Python 3.12+ implementations covering:
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from collections import defaultdict
@@ -244,11 +245,18 @@ def validate_parameter_constraints(args: Dict[str, Any], constraints: Dict[str, 
         if key not in args:
             continue
         val = args[key]
-        if "max" in rule and isinstance(val, (int, float)) and val > rule["max"]:
-            return False, f"param_exceeds_max:{key}"
-        if "enum" in rule and val not in rule["enum"]:
+        if "max" in rule or "min" in rule:
+            if type(val) is not int and not (type(val) is float and math.isfinite(val)):
+                return False, f"param_not_numeric:{key}"
+            if "max" in rule and val > rule["max"]:
+                return False, f"param_exceeds_max:{key}"
+            if "min" in rule and val < rule["min"]:
+                return False, f"param_below_min:{key}"
+        if "enum" in rule and not any(
+            type(val) is type(choice) and val == choice for choice in rule["enum"]
+        ):
             return False, f"param_not_in_enum:{key}"
-        if "regex" in rule and isinstance(val, str) and not re.search(rule["regex"], val):
+        if "regex" in rule and (not isinstance(val, str) or not re.search(rule["regex"], val)):
             return False, f"param_regex_mismatch:{key}"
     return True, "ok"
 

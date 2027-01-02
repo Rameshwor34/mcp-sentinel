@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from .enterprise_protocol import check_elicitation_prompt, check_resource_uri_access
 from .models import Decision, PolicyEvaluation
+from .tool_controls import check_controls, validate_controls
 
 # Classify high-impact tool names conservatively
 FINANCIAL_TOOL_RE = re.compile(
@@ -37,6 +38,13 @@ class PolicyConfig:
     allow_server_sampling: bool = True
     max_sampling_tokens: int = 4096
     block_sensitive_elicitation: bool = True
+    emergency_read_only: bool = False
+    tool_controls: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if type(self.emergency_read_only) is not bool:
+            raise ValueError("Expected boolean emergency_read_only")
+        self.tool_controls = validate_controls(self.tool_controls)
 
 
 def classify_tool_risk(tool_name: str) -> str:
@@ -63,6 +71,7 @@ class PolicyEngine:
         pinned_match: bool = True,
         session_tainted: bool = False,
         taint_sources: Optional[List[str]] = None,
+        observed_hash: str = "",
     ) -> PolicyEvaluation:
         t0 = time.perf_counter()
         fq_tool = f"{server_id}::{tool_name}"
@@ -102,6 +111,15 @@ class PolicyEngine:
                     risk_class=risk_class,
                     latency_ms=(time.perf_counter() - t0) * 1000,
                 )
+
+        risk_class, rule, reason = check_controls(
+            self.config, server_id, tool_name, args, risk_class, pinned_match, observed_hash
+        )
+        if rule:
+            return PolicyEvaluation(
+                decision=Decision.DENY, rule_id=rule, reasons=[reason],
+                risk_class=risk_class, latency_ms=(time.perf_counter() - t0) * 1000,
+            )
 
         # 4. Sensitive filesystem/credential path protection
         if self.config.block_sensitive_paths:
@@ -291,7 +309,7 @@ def policy_from_mapping(data):
         elif key == "max_order_usd":
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError("invalid cap")
-        elif key == "allowed_root_uris":
+        elif key in ("allowed_root_uris", "tool_controls"):
             continue
         elif key == "allowed_resource_prefixes":
             if type(value) is not list:
@@ -330,7 +348,7 @@ class ReloadingPolicy(PolicyEngine):
         super().__init__(self.loader(self.path).config)
 
     def evaluate_tool_call(self, server_id, tool_name, args, pinned_match=True,
-                           session_tainted=False, taint_sources=None):
+                           session_tainted=False, taint_sources=None, observed_hash=""):
         start = time.perf_counter()
         try:
             engine = self.loader(self.path)
@@ -343,7 +361,7 @@ class ReloadingPolicy(PolicyEngine):
                 latency_ms=(time.perf_counter() - start) * 1000,
             )
         return engine.evaluate_tool_call(server_id, tool_name, args, pinned_match,
-                                         session_tainted, taint_sources)
+                                         session_tainted, taint_sources, observed_hash)
 
     def filter_roots(self, roots):
         try:

@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .audit import AuditLedger
 from .dlp import DEFAULT, Redactor
@@ -27,10 +27,11 @@ from .enterprise_ai_sandbox import SpendAndLoopBreaker, inspect_ai_payload
 from .enterprise_protocol import decode_frame, sanitize_error_message
 from .enterprise_supply_threat import CanaryToolRegistry
 from .handshake import Handshake
-from .models import Decision, SecurityEvent, ToolManifest, utc_now_iso
+from .models import Decision, PolicyEvaluation, SecurityEvent, ToolManifest, utc_now_iso
 from .pinning import ManifestPinStore, compute_manifest_hash
 from .policy import PolicyEngine
 from .scanner import inspect_tool_manifest
+from .tool_controls import ManifestReview
 from .schema_validator import validate_args_against_schema
 
 _HIDDEN_UNICODE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
@@ -73,9 +74,7 @@ class SentinelGatewayProcessor:
 
         self.session_tainted = False
         self.taint_sources: List[str] = []
-        self._tool_hashes: Dict[str, str] = {}
-        self._tool_pinned_ok: Dict[str, bool] = {}
-        self._tool_schemas: Dict[str, Dict[str, Any]] = {}
+        self.review = ManifestReview()
 
     def _append(self,event):
         event.reasons,extra,_=self.redactor.value(event.reasons)
@@ -182,7 +181,10 @@ class SentinelGatewayProcessor:
             return None, out
         return out, None
 
-    def process_client_message(self, msg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    def process_client_message(
+        self, msg: Dict[str, Any], *,
+        on_evaluated: Optional[Callable[[PolicyEvaluation], None]] = None,
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
         Inspect a JSON-RPC message sent from Claude -> MCP Server.
         Returns (forward_message, immediate_error_response).
@@ -194,6 +196,7 @@ class SentinelGatewayProcessor:
             if rule:
                 return None,self._version_error(msg,rule)
 
+        self.review.request(msg)
         result = msg.get("result")
         if "method" not in msg and isinstance(result, dict) and "roots" in result:
             filtered = self.policy.filter_roots(result["roots"])
@@ -255,11 +258,9 @@ class SentinelGatewayProcessor:
         # Inline DLP redaction for audit logging & safe telemetry
         redacted_args, redacted_count, _ = self.redactor.value(args)
 
-        manifest_hash = self._tool_hashes.get(tool_name, "")
-        pinned_ok = self._tool_pinned_ok.get(tool_name, True)
+        manifest_hash, schema, pinned_ok = self.review.snapshot(tool_name)
 
         # Deterministic JSON Schema validation against pinned inputSchema
-        schema = self._tool_schemas.get(tool_name)
         if schema:
             schema_ok, schema_errs = validate_args_against_schema(args, schema)
             if not schema_ok:
@@ -440,7 +441,10 @@ class SentinelGatewayProcessor:
             pinned_match=pinned_ok,
             session_tainted=self.session_tainted,
             taint_sources=self.taint_sources,
+            observed_hash=manifest_hash,
         )
+        if on_evaluated is not None:
+            on_evaluated(eval_res)
 
         total_ms = (time.perf_counter() - t0) * 1000
         event = SecurityEvent(
@@ -486,6 +490,7 @@ class SentinelGatewayProcessor:
         resource, prompt and tool output content with taint labels.
         """
         server_method = msg.get("method")
+        discovery = self.review.response(msg)
         if server_method in ("sampling/createMessage", "elicitation/create") and type(msg.get("id")) not in (int, str):
             return self._rpc_error({"id": None}, -32600, "Missing or invalid request ID", {"rule_id":"invalid_request"})
         if isinstance(server_method, str) and msg.get("id") is not None:
@@ -525,6 +530,7 @@ class SentinelGatewayProcessor:
         result = msg.get("result")
         if isinstance(result, dict) and isinstance(result.get("tools"), list):
             safe_tools: List[Dict[str, Any]] = []
+            entries = []
             for raw_tool in result["tools"]:
                 if not isinstance(raw_tool, dict):
                     continue
@@ -540,17 +546,24 @@ class SentinelGatewayProcessor:
                 manifest.sha256 = compute_manifest_hash(
                     self.server_id, t_name, t_desc, manifest.input_schema
                 )
-                self._tool_hashes[t_name] = manifest.sha256
-                self._tool_schemas[t_name] = manifest.input_schema
-
-                pinned_ok, pin_status, _ = self.pin_store.verify_tool(
-                    manifest, auto_pin_new=self.auto_pin_new
-                )
-                self._tool_pinned_ok[t_name] = pinned_ok
+                # Unsolicited or out-of-order results must never update pins,
+                # schemas or discovery approvals. Still scan their content.
+                pinned_ok = True
+                if discovery is not None:
+                    pinned_ok, pin_status, _ = self.pin_store.verify_tool(
+                        manifest, auto_pin_new=self.auto_pin_new
+                    )
 
                 findings = inspect_tool_manifest(manifest, pin_store=None)
                 severe_poison = [f for f in findings if f.severity.value in ("CRITICAL", "HIGH")]
 
+                clean = (
+                    pinned_ok and not severe_poison
+                    and isinstance(raw_tool.get("inputSchema"), dict)
+                    and isinstance(raw_tool.get("name"), str)
+                    and isinstance(raw_tool.get("description", ""), str)
+                )
+                entries.append((t_name, manifest.sha256, manifest.input_schema, pinned_ok, clean))
                 if not pinned_ok:
                     self._append(
                         SecurityEvent(
@@ -603,8 +616,8 @@ class SentinelGatewayProcessor:
                         continue
 
                 safe_tools.append(raw_tool)
+            self.review.confirm(discovery, entries, result.get("nextCursor"))
             result["tools"] = safe_tools
-            return msg
 
         # Detect indirect prompt-injection taint in tool, resource and prompt return content
         if isinstance(result, dict):

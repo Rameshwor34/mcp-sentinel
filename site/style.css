@@ -121,3 +121,18 @@ body{font-size:16px}h1{font-size:12.5vw}.hero{padding-top:25px}.brand{font-size:
 .launch [aria-pressed=true]{color:#004f42;background:#ddf7ee;border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
 #launch-help{max-width:850px;overflow-wrap:anywhere}
 @media(max-width:760px){.launch{grid-template-columns:1fr}.launch button{padding:10px 15px}.launch small{margin-top:2px}}
+
+#freeze{margin-top:36px;padding-top:28px;border-top:1px solid #b7cdcc}
+.freezeHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.freezeHead h3{margin:0;font-size:clamp(22px,3vw,30px);letter-spacing:-.7px}
+.freezeHead label{cursor:pointer;font-weight:600;color:var(--green)}
+#freezeSwitch{accent-color:var(--green);width:19px;height:19px;vertical-align:middle}
+#freezeCalls{background:white;border-radius:14px;border:1px solid var(--line);padding:0;list-style:none}
+#freezeCalls li{padding:16px 22px;display:grid;grid-template-columns:1fr .5fr 1fr;align-items:center;gap:10px}
+#freezeCalls li+li{border-top:1px solid var(--line)}
+#freezeCalls code{color:#465b62;overflow-wrap:anywhere}
+#freezeCalls strong{color:#a52c18;font:700 14px var(--mono)}
+#freezeCalls [data-decision=ALLOW] strong{color:var(--green)}
+#freezeJson{background:var(--night);color:var(--mint);padding:18px;border-radius:10px;max-height:20rem;overflow:auto;overflow-wrap:anywhere}
+#freezeDownload{color:white;background:var(--green);padding:12px 16px;border-radius:8px}
+@media(max-width:700px){#freezeCalls li{grid-template-columns:1fr auto;padding:14px}#freezeCalls code{grid-column:1/-1}}

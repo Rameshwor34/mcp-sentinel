@@ -255,7 +255,7 @@ def validate_jsonrpc_frame(raw_bytes: bytes, payload: Any, max_bytes: int = 2_09
             return False, "invalid_jsonrpc_method"
         if "params" in payload and not isinstance(payload["params"], dict):
             return False, "invalid_mcp_parameters"
-        if method in ("initialize", "tools/call", "resources/read", "resources/subscribe",
+        if method in ("initialize", "tools/list", "tools/call", "resources/read", "resources/subscribe",
                       "resources/unsubscribe", "prompts/get", "sampling/createMessage",
                       "elicitation/create", "roots/list") and "id" not in payload:
             return False, "missing_request_id"

@@ -15,7 +15,6 @@ import time
 from .enterprise_protocol import decode_frame
 from .dlp import DEFAULT
 from .gateway import SentinelGatewayProcessor
-from .policy import classify_tool_risk
 from .traffic import Scheduler, Job
 
 
@@ -355,16 +354,20 @@ def run(
                         reject(item["id"], item["reason"])
                     if not job:
                         break
-                    allowed, denial = processor.process_client_message(job.body)
+                    evaluations = []
+                    allowed, denial = processor.process_client_message(
+                        job.body, on_evaluated=evaluations.append
+                    )
                     if denial or ms() >= job.deadline:
                         scheduler.running.pop(job.id)
                         if denial:
                             reply(denial)
                         else:
                             reject(job.id, "deadline")
-                    elif allowed:
+                    elif allowed and len(evaluations) == 1:
+                        # Honor the exact policy snapshot that allowed this job.
+                        risk = evaluations[0].risk_class
                         forward(allowed)
-                        risk = classify_tool_risk(job.tool)
                         budget = tiers.get(risk, runtime)
                         if budget:
                             deadlines[job.id] = (ms() + budget, risk)

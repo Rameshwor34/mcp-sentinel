@@ -39,7 +39,9 @@ timeline. Add impact and remediation notes in your browser and print to PDF
 before closing the page. Edits last only until reload. Reports include only
 the matching events loaded in the viewer and omit arguments and results.
 
-Select a decision count to filter the search results. Press Enter on an event
+Select a decision count to filter the search results. Select a row for local
+rule guidance. F3 and Shift+F3 cycle through events with the same rule in
+the visible sort order. Press Enter on an event
 to inspect its trace across all loaded rows, including decisions hidden by
 filters. Choose **Verify ledger** to check the full SQLite chain in a background
 thread. This checks the records present at verification time. It cannot establish
@@ -83,6 +85,10 @@ sentinel proxy --server-id notes --policy-file strict.json --reload-policy --cle
 * `--reload-policy` validates the file at startup and reads it again at each tool policy decision. Replace the file atomically. A missing or invalid file denies calls until corrected. Existing calls and manifest pins stay unchanged.
 * `--clean-env` passes only PATH, SYSTEMROOT, WINDIR, TEMP, TMP, TMPDIR, LANG and LC_ALL when present. Repeat `--pass-env NAME` for required variables. Use trusted executable paths. This limits inheritance and leaves filesystem and network permissions unchanged.
 * `--metadata-only` omits arguments, free-text reasons and taint source names from new SQLite security events. Tool, agent and server identifiers remain visible. This also works with `http-proxy`. It leaves existing rows, manifest storage and upstream logs unchanged.
+
+For tool-specific argument limits and an emergency write freeze, see
+[the offline policy guide](docs/OFFLINE.md#restrict-tool-arguments-and-freeze-writes)
+and [try the interactive incident drill](https://rameshwor34.github.io/mcp-sentinel/#freeze).
 
 For optional version pinning and tool execution deadlines, see [supervised session limits](docs/OFFLINE.md#pin-a-stdio-version-and-bound-running-tools).
 

@@ -187,5 +187,71 @@ const sentinelExample = {
       "decision": "DENY",
       "rule": "manifest_drift_detected"
     }
-  ]
+  ],
+  "freeze": {
+    "profile": {
+      "default_allow_tools": false,
+      "allowed_tools": [
+        "docs::read_document",
+        "docs::write_document"
+      ],
+      "emergency_read_only": true,
+      "tool_controls": {
+        "docs": {
+          "read_document": {
+            "access": "read_only",
+            "manifest_sha256": "bc98c392b0fe26929da89ce38ed3d1726cedb58dad7667c166ddcc523189e58f",
+            "arguments": {
+              "path": {
+                "required": true,
+                "enum": [
+                  "notes.md"
+                ]
+              }
+            },
+            "reject_extra": true
+          },
+          "write_document": {
+            "access": "mutating"
+          }
+        }
+      }
+    },
+    "samples": [
+      [
+        {
+          "label": "Read notes.md",
+          "decision": "ALLOW",
+          "rule": "policy_allow"
+        },
+        {
+          "label": "Read payroll.csv",
+          "decision": "DENY",
+          "rule": "tool_argument_constraint"
+        },
+        {
+          "label": "Write notes.md",
+          "decision": "ALLOW",
+          "rule": "policy_allow"
+        }
+      ],
+      [
+        {
+          "label": "Read notes.md",
+          "decision": "ALLOW",
+          "rule": "policy_allow"
+        },
+        {
+          "label": "Read payroll.csv",
+          "decision": "DENY",
+          "rule": "tool_argument_constraint"
+        },
+        {
+          "label": "Write notes.md",
+          "decision": "DENY",
+          "rule": "emergency_read_only"
+        }
+      ]
+    ]
+  }
 };

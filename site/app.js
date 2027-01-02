@@ -161,3 +161,31 @@ if (typeof document !== "undefined") {
   for (const key of ["changeText","changeInput"]) el(key).onchange = reviewPins;
   reviewPins();
 }
+
+if (typeof document !== "undefined") {
+  const {samples, profile} = sentinelExample.freeze;
+  function renderFreeze() {
+    const cases = samples[Number(el("freezeSwitch").checked)];
+    el("freezeCalls").replaceChildren(...cases.map(item => {
+      const row = document.createElement("li");
+      for (const [tag,text] of [["span",item.label],["strong",item.decision],["code",item.rule]]) {
+        const part = document.createElement(tag);
+        part.textContent = text;
+        row.append(part);
+      }
+      row.dataset.decision = item.decision;
+      return row;
+    }));
+  }
+  el("freezeSwitch").onchange = renderFreeze;
+  renderFreeze();
+  const policy = JSON.stringify(profile,null,2);
+  el("freezeJson").textContent = policy;
+  el("freezeDownload").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([policy], {type:"application/json"}));
+    link.download = "sentinel-read-only-example.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  };
+}

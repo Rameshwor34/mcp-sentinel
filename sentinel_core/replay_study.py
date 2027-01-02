@@ -119,6 +119,7 @@ def calculate(engine, observation, settings):
         args=event["args_redacted"],
         pinned_match=event["pinned_match"],
         session_tainted=bool(event["session_taint"]),
+        observed_hash=event.get("manifest_sha256") or "",
         taint_sources=event["session_taint"],
     )
     return dict(

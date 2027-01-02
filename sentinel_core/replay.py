@@ -33,6 +33,7 @@ def replay_events_under_policy(
             args=ev.get("args_redacted") or {},
             pinned_match=bool(ev.get("pinned_match", True)),
             session_tainted=bool(ev.get("session_taint")),
+            observed_hash=ev.get("manifest_sha256") or "",
             taint_sources=ev.get("session_taint") or [],
         )
         new_decision = res.decision.value
