@@ -31,6 +31,9 @@ class Scheduler:
                 type(x) is not int or x < 1
                 for x in [self.cap, self.limit, *self.limits.values()]
             )
+            or type(self.reserve) is not int
+            or not isinstance(self.quiet, list)
+            or any(type(hour) is not int or not 0 <= hour < 24 for hour in self.quiet)
             or not 0 <= self.reserve < self.limit
             or (self.rate is not None and self.rate < 1)
         ):
@@ -214,10 +217,31 @@ def simulate(spec, config):
         now = min(candidates)
     bursts = Counter(j.arrival // 1000 for j in jobs.values())
     retry = []
+    delays = []
+    attempts = config.get("attempts", 3)
+    base = config.get("backoff_ms", 100)
+    if (
+        type(attempts) is not int
+        or not 1 <= attempts <= 10
+        or type(base) is not int
+        or base < 0
+    ):
+        raise ValueError(
+            "expected 1 to 10 attempts and nonnegative millisecond backoff"
+        )
     elapsed = 0
-    for n in range(min(10, config.get("attempts", 3))):
+    for n in range(attempts):
+        delay = base * 2 ** (n - 1) if n else 0
+        elapsed += delay
         retry.append(elapsed)
-        elapsed += config.get("backoff_ms", 100) * 2**n
+        delays.append(
+            dict(
+                attempt=n + 1,
+                delay_ms=delay,
+                total_ms=elapsed,
+                bar="#" * (2 ** min(n - 1, 5) if delay else 0),
+            )
+        )
     return dict(
         starts=starts,
         completed=completed,
@@ -233,6 +257,7 @@ def simulate(spec, config):
             for k, v in sorted(bursts.items())
         ],
         retry_ms=retry,
+        backoff=delays,
         retry_eligibility={
             k: "declared idempotent"
             if k in spec.get("idempotent", [])

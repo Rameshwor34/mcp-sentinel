@@ -69,6 +69,14 @@ def test_echo_and_report(tmp_path):
     assert "hidden" not in str(log)
     assert log[-1]["diagnostics"][0]["count"] == 2
     assert not log[-1]["unfinished"]
+    assert log[-1]["child_pipes_closed"] and log[-1]["host_writer_stopped"]
+    assert log[-1]["meaning"] == "clean exit"
+    assert all(e["server"] == "local" for e in log)
+    assert any(e["event"] == "spawn" and e["pid"] > 0 for e in log)
+    assert any(
+        e["event"] == "preflight" and "MCP_SENTINEL_DB" in e["inherited"] for e in log
+    )
+    assert any(e["event"] == "drain" and e["remaining_ms"] >= 0 for e in log)
 
 
 def test_drain_deadline(tmp_path):
@@ -111,11 +119,13 @@ def test_interactive_deadlines(tmp_path):
     import queue
     from threading import Thread
 
-    for mode in ("idle", "ready"):
+    for mode in ("idle", "ready", "paused"):
         opts = tmp_path / "limits"
         opts.write_text(
             json.dumps({"idle_ms": 300 if mode == "idle" else 0, "ready_ms": 800})
         )
+        if mode == "paused":
+            opts.write_text(json.dumps({"idle_ms": 400, "ready_ms": 2500}))
         report = tmp_path / mode
         cmd = [
             sys.executable,
@@ -134,6 +144,10 @@ def test_interactive_deadlines(tmp_path):
             "-c",
             ECHO,
         ]
+        if mode == "paused":
+            control = tmp_path / "control"
+            control.write_text('{"mode":"pause"}')
+            cmd[cmd.index("--") : cmd.index("--")] = ["--control", str(control)]
         with subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -143,7 +157,7 @@ def test_interactive_deadlines(tmp_path):
             text=True,
         ) as proc:
             try:
-                if mode == "idle":
+                if mode != "ready":
                     replies = queue.Queue()
 
                     def read():
@@ -167,23 +181,26 @@ def test_interactive_deadlines(tmp_path):
                         + "\n"
                     )
                     proc.stdin.flush()
-                    assert replies.get(timeout=5)["id"] == 2
+                    response = replies.get(timeout=5)
+                    assert response["id"] == 2
+                    if mode == "paused":
+                        assert response["error"]["message"] == "intake paused"
                 proc.wait(timeout=6)
-                if mode == "idle":
+                if mode != "ready":
                     reader.join(1)
                     assert not reader.is_alive()
-                assert proc.returncode == (0 if mode == "idle" else 2), (
+                assert proc.returncode == (0 if mode != "ready" else 2), (
                     proc.stderr.read()
                 )
             finally:
                 if proc.poll() is None:
                     proc.kill()
         log = [json.loads(line) for line in report.read_text().splitlines()]
-        assert ("idle" if mode == "idle" else "readiness_timeout") in {
+        assert ("idle" if mode != "ready" else "readiness_timeout") in {
             r["event"] for r in log
         }
-        if mode == "idle":
-            assert log[-1]["consumption"] == {"ping": 1}
+        if mode != "ready":
+            assert log[-1]["consumption"] == ({} if mode == "paused" else {"ping": 1})
         assert (
             main(
                 [
@@ -214,7 +231,111 @@ def test_pagination_and_minimization():
         msg("client", id=3, method="tools/list"),
         msg("server", id=3, result=dict(nextCursor="second")),
     ]
+    reverse = analyze(
+        lines[:3] + [msg("server", id=4, method="sampling/createMessage")]
+    )
+    assert any("client capability" in f["reason"] for f in reverse["issues"])
     result = analyze(lines)
     assert not result["pages"]["tools/list"]["complete"]
     assert any("capability" in f["reason"] for f in result["issues"])
     assert minimize(lines, 7) == lines[:3] + lines[5:]
+
+
+def test_restart_window(tmp_path):
+    from sentinel_core.transcript import lifecycle
+
+    proc, events = run(
+        tmp_path,
+        "import sys;sys.exit(1)",
+        "",
+        {"restarts": 2, "restart_window_ms": 1200},
+    )
+    assert proc.returncode
+    assert sum(e["event"] == "restart" for e in events) == 2
+    assert sum(e["event"] == "spawn" for e in events) == 3
+    report = lifecycle([json.dumps(e) for e in events])
+    assert sum(e["since_previous_ms"] for e in report["timeline"]) == events[-1]["ms"]
+
+
+def test_stderr_budget(tmp_path):
+    code = (
+        "import sys,time\nfor i in range(5):print(i,file=sys.stderr)\ntime.sleep(.1)\n"
+        + ECHO
+    )
+    proc, events = run(tmp_path, code, INIT, {"warnings": 2})
+    assert proc.returncode == 0 and len(events[-1]["diagnostics"]) == 2
+
+
+def test_output_backpressure(tmp_path):
+    path = tmp_path / "report"
+    options = tmp_path / "options"
+    options.write_text('{"write_ms":150,"ready_ms":5000}')
+    code = """import json,time
+print(json.dumps({"jsonrpc":"2.0","method":"notifications/message","params":{"data":"x"*500000}}),flush=True)
+time.sleep(3)"""
+    cmd = [
+        sys.executable,
+        "-m",
+        "cli.main",
+        "proxy",
+        "--server-id",
+        "demo",
+        "--lifecycle",
+        str(path),
+        "--supervision",
+        str(options),
+        "--",
+        sys.executable,
+        "-u",
+        "-c",
+        code,
+    ]
+    with subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=dict(os.environ, MCP_SENTINEL_DB=str(tmp_path / "events")),
+    ) as proc:
+        try:
+            assert proc.wait(timeout=8) == 2
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    assert any(
+        row["event"] == "slow_consumer" and row["side"] == "host"
+        for row in map(json.loads, path.read_text().splitlines())
+    )
+
+
+def test_scheduler_limits():
+    def job(id, session="a", tool="read", interactive=False):
+        return traffic.Job(id, session, tool, 0, 20, 10, 100, interactive)
+
+    s = traffic.Scheduler(
+        {"concurrency": 4, "tools": {"read": 1}, "reserve": 1, "quiet_hours": [8]}
+    )
+    for request in [
+        job("1"),
+        job("2"),
+        job("3", "b", "approve", True),
+        job("4", "c", "fetch"),
+        job("5", "a", "write"),
+    ]:
+        s.submit(request)
+    assert s.take(0, 8).id == "1"
+    assert s.take(1, 8).id == "3"
+    assert s.take(2, 8) is None
+    assert s.status(4)["waiting"]["2"] == 4
+    assert s.take(5, 9).id == "4"
+    assert s.take(6, 9) is None
+    del s.running["4"]
+    assert s.take(7, 9).id == "5"
+    assert s.take(101, 9) is None and s.rejections == [dict(id="2", reason="deadline")]
+    spec = traffic.fixture()
+    spec["idempotent"] = ["read"]
+    a, b = [traffic.simulate(spec, cfg) for cfg in spec["policies"].values()]
+    assert a["throughput"] != b["throughput"] and a["bursts"][0]["bar"] == "#" * 10
+    assert a["backoff"][2]["delay_ms"] == 200 and a["backoff"][2]["bar"] == "##"
+    assert a["retry_eligibility"]["read"] == "declared idempotent"
+    assert all(r["remaining"] == 2000 - r["start"] for r in a["starts"])

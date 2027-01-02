@@ -355,3 +355,12 @@ of objects containing `name` and `arguments`. Each revision lists newly invalid
 calls by zero-based index. A previously invalid call is excluded from the delta.
 Compare one server per batch. Results reflect the supported schema subset.
 The report can include schema defaults and property names.
+
+### Supervised backpressure
+
+In supervised mode a pause rejects new tool calls, while previously queued calls
+wait for resume or drain. Protocol setup and replies continue. The write timeout
+applies to both upstream and host pipes. A blocked host can prevent delivery of
+the final reply. Inspect the lifecycle log for the side, exit reason, unfinished
+IDs, child pipe status and host writer status. The optional restart window
+(`restart_window_ms`, default 50) applies only before opening intake.

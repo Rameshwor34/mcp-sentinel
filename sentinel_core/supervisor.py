@@ -74,9 +74,34 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
         )
         report.flush()
 
+    replies = queue.Queue(maxsize=32)
+    host_failed = threading.Event()
+    host_start = None
+
+    def host_writer():
+        nonlocal host_start
+        try:
+            while True:
+                packet = replies.get()
+                if packet is None:
+                    return
+                host_start = ms()
+                view = memoryview(packet)
+                while view:
+                    size = os.write(sys.stdout.fileno(), view)
+                    if not size:
+                        raise BrokenPipeError
+                    view = view[size:]
+                host_start = None
+        except (OSError, ValueError):
+            host_failed.set()
+
     def reply(message):
-        sys.stdout.write(json.dumps(message) + "\n")
-        sys.stdout.flush()
+        try:
+            replies.put_nowait(json.dumps(message).encode() + b"\n")
+        except queue.Full:
+            emit("slow_consumer", side="host")
+            raise
 
     def reject(ident, reason):
         reply(dict(jsonrpc="2.0", id=ident, error=dict(code=-32000, message=reason)))
@@ -96,7 +121,9 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
     emit("preflight", **check)
     if not check["executable"] or not check["cwd"]:
         return 2
-    processor = SentinelGatewayProcessor(server_id=server, agent_id=agent, policy=policy)
+    processor = SentinelGatewayProcessor(
+        server_id=server, agent_id=agent, policy=policy
+    )
     scheduler = Scheduler(settings)
     frame = settings.get("frame_bytes", 1048576)
     pause = False
@@ -111,10 +138,12 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
     drain_ms = settings.get("drain_ms", 5000)
     idle = settings.get("idle_ms", 0)
     retries = settings.get("restarts", 0)
+    write_ms = settings.get("write_ms", 5000)
+    restart_window = settings.get("restart_window_ms", 50)
     if (
         any(
             type(v) is not int or v < 0
-            for v in [startup, drain_ms, idle, retries, frame]
+            for v in [startup, drain_ms, idle, retries, frame, write_ms, restart_window]
         )
         or frame < 1
     ):
@@ -123,7 +152,7 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
     # Retry only failures before intake opens. No previously sent call can be repeated.
     for _ in range(retries):
         try:
-            proc.wait(timeout=0.05)
+            proc.wait(timeout=restart_window / 1000)
         except subprocess.TimeoutExpired:
             break
         for pipe in (proc.stdin, proc.stdout, proc.stderr):
@@ -161,6 +190,8 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
         )
     ]
     threads.append(threading.Thread(target=writer, daemon=True))
+    host_thread = threading.Thread(target=host_writer, daemon=True)
+    host_thread.start()
     for thread in threads:
         thread.start()
     ready = False
@@ -217,8 +248,15 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
                 emit("partial_timeout")
                 error = 2
                 break
-            if sent and now - outstanding_since > settings.get("write_ms", 5000):
-                emit("slow_consumer")
+            writing_since = host_start
+            if host_failed.is_set() or (
+                writing_since is not None and now - writing_since > write_ms
+            ):
+                emit("slow_consumer", side="host")
+                error = 2
+                break
+            if sent and now - outstanding_since > write_ms:
+                emit("slow_consumer", side="upstream")
                 error = 2
                 break
             if draining is not None:
@@ -332,6 +370,10 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
                 if not ready:
                     reject(ident, "not initialized")
                     continue
+                if pause:
+                    reject(ident, "intake paused")
+                    emit("paused_call")
+                    continue
                 tool = params["name"]
                 job = Job(
                     ident,
@@ -376,8 +418,20 @@ def run(server, agent, command, settings, report, control=None, *, policy=None):
             proc.wait()
         for pipe in (proc.stdin, proc.stdout, proc.stderr):
             pipe.close()
+        try:
+            replies.put(None, timeout=write_ms / 1000 if not error else 0)
+        except queue.Full:
+            error = 2
+        host_thread.join(timeout=write_ms / 1000 if not error else 0.1)
+        if host_failed.is_set() or host_thread.is_alive():
+            emit("slow_consumer", side="host")
+            error = 2
         emit(
             "exit",
+            child_pipes_closed=all(
+                p.closed for p in (proc.stdin, proc.stdout, proc.stderr)
+            ),
+            host_writer_stopped=not host_thread.is_alive(),
             code=proc.returncode,
             meaning=explain(proc.returncode),
             unfinished=list(pending),

@@ -80,6 +80,13 @@ def analyze(lines):
                 and family not in handshake.get("capabilities", [])
             ):
                 flag("missing negotiated capability: " + family)
+            if (
+                phase == "active"
+                and side == "server"
+                and family in ("roots", "sampling", "elicitation")
+                and family not in handshake.get("client_capabilities", [])
+            ):
+                flag("missing negotiated client capability: " + family)
             sequence.append((side, method))
             if (
                 method == "initialize"
@@ -89,6 +96,11 @@ def analyze(lines):
             ):
                 phase = "initializing"
                 handshake["requested"] = params.get("protocolVersion")
+                client_caps = params.get("capabilities", {})
+                if isinstance(client_caps, dict):
+                    handshake["client_capabilities"] = sorted(client_caps)
+                else:
+                    flag("invalid client capabilities")
             elif (
                 method == "notifications/initialized"
                 and phase == "ready"

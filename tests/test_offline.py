@@ -163,6 +163,9 @@ def test_session(tmp_path):
     assert "<unsafe>" not in svg.read_text()
     result = json.loads(out.read_text())
     assert result["phase"] == "active"
+    assert result["handshake"]["version_note"]
+    assert result["notifications"]["notifications/progress"] == 2
+    assert result["methods"]["server/ping"] == 1
     assert result["handshake"]["capabilities"] == ["tools"]
     assert result["pairs"][-1] == dict(
         request=4, reply=10, elapsed_ms=7, after_cancel_ms=2
