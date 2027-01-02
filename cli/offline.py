@@ -2,9 +2,13 @@
 import csv
 import json
 import sys
+import sqlite3
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from sentinel_core import catalog_review, inventory, transcript
+from sentinel_core import archive_review, graph_review
+from sentinel_core.graph import build_quantai_reference_graph
 
 
 def load(path):
@@ -13,6 +17,27 @@ def load(path):
 
 
 def execute(args):
+    if args.action == "storage-review":
+        return archive_review.storage(args.file, args.baseline, args.rehearse, args.minimum_free)
+    if args.action == "investigate":
+        report = archive_review.investigate(args.file, args.trace, args.anchor, args.neighbors,
+                                            args.gap, load(args.case) if args.case else None)
+        if args.handoff:
+            with args.handoff.open("x", encoding="utf8") as stream:
+                json.dump(report["handoff"], stream, indent=2)
+        return report
+    if args.action == "explore":
+        if args.fixture:
+            graph = graph_review.fixture(args.fixture.read_text(encoding="utf-8-sig"))
+        elif args.file:
+            graph = load(args.file)
+        else:
+            graph = build_quantai_reference_graph().to_dict()
+        result = graph_review.explore(graph, args.start, args.target, args.hops, args.relation,
+                                      load(args.previous) if args.previous else None)
+        if args.graphml:
+            graph_review.graphml(graph, args.graphml, args.relation)
+        return result
     if args.action == "inventory":
         if args.fixture:
             return inventory.fixture(args.fixture)
@@ -51,7 +76,8 @@ def run(args):
         else:
             print(data)
         return 0
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError) as err:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError,
+            OverflowError, sqlite3.Error, ET.ParseError) as err:
         print(f"{args.action}: {type(err).__name__}. Check input format and output paths.", file=sys.stderr)
         return 2
 
@@ -82,3 +108,26 @@ def register(sub):
     schema.add_argument("file", type=Path)
     schema.add_argument("--search", default="", help="filter field rows by tool or pointer")
     schema.add_argument("--csv", type=Path, help="create CSV field inventory")
+    storage = command("storage-review", "Inspect a local SQLite snapshot read-only")
+    storage.add_argument("file", type=Path)
+    storage.add_argument("--baseline", type=Path, help="compare table definitions with another database")
+    storage.add_argument("--rehearse", action="store_true", help="test restoring a temporary copy")
+    storage.add_argument("--minimum-free", type=int, default=0, help="headroom threshold in bytes")
+    audit = command("investigate", "Read an audit archive without initializing tables")
+    audit.add_argument("file", type=Path)
+    audit.add_argument("--trace")
+    audit.add_argument("--anchor", help="ISO timestamp with timezone")
+    audit.add_argument("--neighbors", type=int, help="events on either side of the nearest event")
+    audit.add_argument("--gap", type=float, default=60, help="gap threshold in seconds")
+    audit.add_argument("--case", type=Path, help="load filters, bookmarks and questions from JSON")
+    audit.add_argument("--handoff", type=Path, help="write references and questions only")
+    graph = command("explore", "Explore a graph snapshot or the built-in QuantAI example")
+    inputs = graph.add_mutually_exclusive_group()
+    inputs.add_argument("--file", type=Path, help="SentinelGraph JSON")
+    inputs.add_argument("--fixture", type=Path, help="node and edge text file")
+    graph.add_argument("--previous", type=Path, help="earlier graph JSON")
+    graph.add_argument("--start")
+    graph.add_argument("--target")
+    graph.add_argument("--hops", type=int, default=1)
+    graph.add_argument("--relation", action="append", default=[])
+    graph.add_argument("--graphml", type=Path, help="export selected relationships")

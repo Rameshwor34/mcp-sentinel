@@ -42,3 +42,36 @@ The implementation uses [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.txt) f
 ## Roadmap coverage
 
 The [600 proposals](ZERO_COST_IDEAS_600.md) remain a backlog. This first increment addresses discovery (1â€“20), selected manifest and schema review items (63â€“67, 72â€“73, 78â€“79, 104â€“108, 112â€“117, 120), and saved transcript diagnostics (122â€“123, 141â€“148, 150â€“151, 155â€“157, 159â€“160). Runtime enforcement and dashboard work are separate. See [tests](../tests/test_offline.py) for exercised behavior.
+
+## Audit and SQLite archives
+
+Use trusted local copies with their SQLite sidecar files where applicable. SQLite opens the source in read-only mode. A rehearsal needs temporary disk space for a full copy. Integrity checks concern SQLite structure. Use `audit verify` separately for ledger verification.
+
+```powershell
+python -m cli.main storage-review archive.db --baseline older.db --rehearse --minimum-free 104857600
+python -m cli.main investigate archive.db --anchor 2025-05-01T01:05:00Z --neighbors 3 --gap 90
+python -m cli.main investigate archive.db --case case.json --handoff references.json
+```
+
+A case file may contain `{"filters":{"decision":"DENY"},"bookmarks":["evt-1"],"notes":"local only","questions":["Which rule applied?"]}`. Store it in a private case folder. Filter keys are trace_id, agent_id, server_id, tool_name, decision, rule_id and method. The handoff includes only event references and the supplied questions. Review questions for sensitive text yourself. Gaps and clock regressions use sequence order within the selected rows. Monthly sizes estimate JSONL exports of those rows. SQLite object sizes require the optional built-in dbstat table.
+
+## Graph exploration
+
+```powershell
+python -m cli.main explore --start agent:quant_alpha --target tool:submit_order --graphml example.graphml
+python -m cli.main explore --fixture graph.txt --relation Uses
+```
+
+Use `--file` for SentinelGraph JSON or save these lines as graph.txt.
+
+```text
+node a Tool "File viewer"
+node b Tool "Folder viewer"
+node k Credential
+edge a Uses k
+edge b Uses k
+```
+
+Use `--previous` for a snapshot comparison, `--hops` for the undirected neighborhood radius and repeated `--relation` flags to select edges. Routes follow edge direction and stop at five alternatives or 10,000 expansions. The report flags truncated searches. The upstream list includes all reachable predecessors.
+
+These commands address portions of roadmap items 301â€“306, 308â€“315, 318, 320â€“321, 323, 329â€“330, 334â€“335, 337, 341â€“344, 346â€“351, 355â€“356 and 358â€“360.
