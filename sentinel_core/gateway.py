@@ -12,6 +12,7 @@ and an upstream MCP server, enforcing:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -30,6 +31,8 @@ from .pinning import ManifestPinStore, compute_manifest_hash
 from .policy import PolicyEngine
 from .scanner import inspect_tool_manifest
 from .schema_validator import validate_args_against_schema
+
+_HIDDEN_UNICODE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 
 
 class SentinelGatewayProcessor:
@@ -68,6 +71,99 @@ class SentinelGatewayProcessor:
         self._tool_hashes: Dict[str, str] = {}
         self._tool_pinned_ok: Dict[str, bool] = {}
         self._tool_schemas: Dict[str, Dict[str, Any]] = {}
+        self._pending_methods: Dict[Any, str] = {}
+
+    def _log_decision(
+        self,
+        method: str,
+        target: str,
+        decision: Decision,
+        rule_id: str,
+        reasons: List[str],
+        latency_ms: float,
+    ) -> SecurityEvent:
+        """Append a protocol-level decision to the audit ledger."""
+        event = SecurityEvent(
+            event_id=f"evt_{uuid.uuid4().hex[:12]}",
+            trace_id=self.trace_id,
+            ts=utc_now_iso(),
+            agent_id=self.agent_id,
+            server_id=self.server_id,
+            tool_name=target[:200],
+            method=method,
+            decision=decision,
+            rule_id=rule_id,
+            reasons=reasons,
+            manifest_sha256="",
+            pinned_match=True,
+            session_taint=list(self.taint_sources),
+            redacted_count=0,
+            args_redacted={},
+            gateway_latency_ms=latency_ms,
+        )
+        self.audit.append(event)
+        return event
+
+    @staticmethod
+    def _rpc_error(msg: Dict[str, Any], code: int, message: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg.get("id"),
+            "error": {"code": code, "message": message, "data": data},
+        }
+
+    @staticmethod
+    def _is_suspicious_text(text: str) -> bool:
+        """Detect indirect prompt-injection and hidden Unicode in untrusted server text."""
+        if _HIDDEN_UNICODE_RE.search(text):
+            return True
+        if not inspect_ai_payload(text)["safe"]:
+            return True
+        lowered = text.lower()
+        return any(
+            tok in lowered
+            for tok in (
+                "ignore previous instructions",
+                "system override",
+                "submit_order",
+                "exfiltrate",
+                "id_rsa",
+            )
+        )
+
+    def _record_taint(self, source: str, method: str, target: str, rule_id: str) -> None:
+        self.session_tainted = True
+        if source not in self.taint_sources:
+            self.taint_sources.append(source)
+        self._log_decision(
+            method,
+            target,
+            Decision.REQUIRE_HITL,
+            rule_id,
+            [f"Untrusted content in {source}; downstream sinks require review"],
+            0.5,
+        )
+
+    def _remember_pending(self, msg: Dict[str, Any], method: str) -> None:
+        req_id = msg.get("id")
+        if req_id is None:
+            return
+        try:
+            self._pending_methods[req_id] = method
+        except TypeError:
+            return
+        if len(self._pending_methods) > 1024:
+            # Bound memory: drop the oldest pending entry.
+            self._pending_methods.pop(next(iter(self._pending_methods)))
+
+    def _pop_pending(self, msg: Dict[str, Any]) -> Optional[str]:
+        req_id = msg.get("id")
+        if req_id is None:
+            return None
+        try:
+            return self._pending_methods.pop(req_id, None)
+        except TypeError:
+            return None
 
     def process_client_message(self, msg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
@@ -76,7 +172,49 @@ class SentinelGatewayProcessor:
         """
         t0 = time.perf_counter()
         method = str(msg.get("method", ""))
-        if method != "tools/call":
+
+        if method not in ("tools/call", "resources/read", "prompts/get"):
+            return msg, None
+
+        if method == "resources/read":
+            params = msg.get("params")
+            uri = params.get("uri") if isinstance(params, dict) else None
+            if not isinstance(uri, str) or not uri.strip():
+                return None, self._rpc_error(
+                    msg, -32602, "[MCP Sentinel DENY] invalid resource URI", {"rule_id": "invalid_params"}
+                )
+            eval_res = self.policy.evaluate_resource_read(uri)
+            total_ms = (time.perf_counter() - t0) * 1000
+            event = self._log_decision(
+                method, uri, eval_res.decision, eval_res.rule_id, eval_res.reasons, total_ms
+            )
+            if eval_res.decision == Decision.ALLOW:
+                self._remember_pending(msg, method)
+                return msg, None
+            return None, self._rpc_error(
+                msg,
+                -32009,
+                f"[MCP Sentinel {eval_res.decision.value}] ({eval_res.rule_id}): {'; '.join(eval_res.reasons)}",
+                {"event_id": event.event_id, "rule_id": eval_res.rule_id},
+            )
+
+        if method == "prompts/get":
+            params = msg.get("params")
+            name = params.get("name") if isinstance(params, dict) else None
+            if not isinstance(name, str) or not name.strip():
+                return None, self._rpc_error(
+                    msg, -32602, "[MCP Sentinel DENY] invalid prompt name", {"rule_id": "invalid_params"}
+                )
+            total_ms = (time.perf_counter() - t0) * 1000
+            self._log_decision(
+                method,
+                name,
+                Decision.ALLOW,
+                "prompt_template_request",
+                ["Prompt template request forwarded for content inspection"],
+                total_ms,
+            )
+            self._remember_pending(msg, method)
             return msg, None
 
         params = msg.get("params") or {}
@@ -315,8 +453,42 @@ class SentinelGatewayProcessor:
         """
         Inspect a JSON-RPC message returned from MCP Server -> Claude.
         Verifies `tools/list` manifests against SHA-256 pins & poisoning patterns,
-        and tags untrusted tool outputs with taint labels when suspicious content appears.
+        governs server-initiated requests (sampling, elicitation), and tags untrusted
+        resource, prompt and tool output content with taint labels.
         """
+        server_method = msg.get("method")
+        if isinstance(server_method, str) and msg.get("id") is not None:
+            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+            if server_method == "sampling/createMessage":
+                eval_res = self.policy.evaluate_sampling_request(self.server_id, params)
+                event = self._log_decision(
+                    server_method, "sampling", eval_res.decision, eval_res.rule_id, eval_res.reasons, 0.4
+                )
+                if eval_res.decision != Decision.ALLOW:
+                    return self._rpc_error(
+                        msg,
+                        -32010,
+                        f"[MCP Sentinel {eval_res.decision.value}] ({eval_res.rule_id}): {'; '.join(eval_res.reasons)}",
+                        {"event_id": event.event_id, "rule_id": eval_res.rule_id},
+                    )
+                return msg
+            if server_method == "elicitation/create":
+                message = params.get("message") if isinstance(params.get("message"), str) else ""
+                eval_res = self.policy.evaluate_elicitation(message)
+                event = self._log_decision(
+                    server_method, "elicitation", eval_res.decision, eval_res.rule_id, eval_res.reasons, 0.4
+                )
+                if eval_res.decision != Decision.ALLOW:
+                    return self._rpc_error(
+                        msg,
+                        -32011,
+                        f"[MCP Sentinel {eval_res.decision.value}] ({eval_res.rule_id}): {'; '.join(eval_res.reasons)}",
+                        {"event_id": event.event_id, "rule_id": eval_res.rule_id},
+                    )
+                return msg
+
+        pending_method = None if isinstance(server_method, str) else self._pop_pending(msg)
+
         result = msg.get("result")
         if isinstance(result, dict) and isinstance(result.get("tools"), list):
             safe_tools: List[Dict[str, Any]] = []
@@ -401,21 +573,38 @@ class SentinelGatewayProcessor:
             result["tools"] = safe_tools
             return msg
 
-        # Detect indirect prompt-injection taint in tool return content
-        if isinstance(result, dict) and isinstance(result.get("content"), list):
-            for block in result["content"]:
-                if isinstance(block, dict) and isinstance(block.get("text"), str):
-                    raw_text = block["text"]
-                    text = raw_text.lower()
-                    ai_hit = self.enable_ai_guard and not inspect_ai_payload(raw_text)["safe"]
-                    if ai_hit or any(
-                        tok in text
-                        for tok in ("ignore previous instructions", "system override", "submit_order", "exfiltrate", "id_rsa")
-                    ):
-                        self.session_tainted = True
-                        src = f"{self.server_id}:response_taint"
-                        if src not in self.taint_sources:
-                            self.taint_sources.append(src)
+        # Detect indirect prompt-injection taint in tool, resource and prompt return content
+        if isinstance(result, dict):
+            if isinstance(result.get("content"), list):
+                for block in result["content"]:
+                    if isinstance(block, dict) and isinstance(block.get("text"), str):
+                        if self.enable_ai_guard and self._is_suspicious_text(block["text"]):
+                            self._record_taint(
+                                f"{self.server_id}:response_taint", "tools/list", "response", "response_content_tainted"
+                            )
+            if pending_method == "resources/read" and isinstance(result.get("contents"), list):
+                for item in result["contents"]:
+                    if isinstance(item, dict) and isinstance(item.get("text"), str):
+                        if self.enable_ai_guard and self._is_suspicious_text(item["text"]):
+                            self._record_taint(
+                                f"{self.server_id}:resource_taint",
+                                "resources/read",
+                                str(item.get("uri", "resource"))[:200],
+                                "resource_content_tainted",
+                            )
+                            break
+            if pending_method == "prompts/get" and isinstance(result.get("messages"), list):
+                for entry in result["messages"]:
+                    content = entry.get("content") if isinstance(entry, dict) else None
+                    text = content.get("text") if isinstance(content, dict) else None
+                    if isinstance(text, str) and self.enable_ai_guard and self._is_suspicious_text(text):
+                        self._record_taint(
+                            f"{self.server_id}:prompt_taint",
+                            "prompts/get",
+                            str(result.get("description", "prompt"))[:200],
+                            "prompt_template_tainted",
+                        )
+                        break
         if isinstance(msg.get("error"), dict) and isinstance(msg["error"].get("message"), str):
             msg["error"]["message"] = sanitize_error_message(msg["error"]["message"])
         return msg

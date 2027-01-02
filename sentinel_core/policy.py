@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
+from .enterprise_protocol import check_elicitation_prompt, check_resource_uri_access
 from .models import Decision, PolicyEvaluation
 
 # Classify high-impact tool names conservatively
@@ -31,6 +32,10 @@ class PolicyConfig:
     block_on_manifest_drift: bool = True
     require_hitl_on_tainted_sink: bool = True
     block_sensitive_paths: bool = True
+    allowed_resource_prefixes: List[str] = field(default_factory=list)  # empty = no restriction
+    allow_server_sampling: bool = True
+    max_sampling_tokens: int = 4096
+    block_sensitive_elicitation: bool = True
 
 
 def classify_tool_risk(tool_name: str) -> str:
@@ -153,6 +158,84 @@ class PolicyEngine:
             latency_ms=(time.perf_counter() - t0) * 1000,
         )
 
+    def evaluate_resource_read(self, uri: str) -> PolicyEvaluation:
+        """Apply the optional resources/read URI allowlist. Empty list allows any URI."""
+        t0 = time.perf_counter()
+        prefixes = self.config.allowed_resource_prefixes
+        if prefixes:
+            ok, reason = check_resource_uri_access(uri, prefixes)
+            if not ok:
+                return PolicyEvaluation(
+                    decision=Decision.DENY,
+                    rule_id="resource_uri_blocked",
+                    reasons=[f"Resource URI denied ({reason}): {uri[:200]}"],
+                    risk_class="read_only",
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                )
+        return PolicyEvaluation(
+            decision=Decision.ALLOW,
+            rule_id="resource_allowed",
+            reasons=["Resource URI passed policy checks"],
+            risk_class="read_only",
+            latency_ms=(time.perf_counter() - t0) * 1000,
+        )
+
+    def evaluate_sampling_request(self, server_id: str, params: Any) -> PolicyEvaluation:
+        """Govern server-initiated sampling/createMessage requests."""
+        t0 = time.perf_counter()
+        if not self.config.allow_server_sampling:
+            return PolicyEvaluation(
+                decision=Decision.DENY,
+                rule_id="server_sampling_blocked",
+                reasons=[f"Server {server_id} attempted sampling/createMessage while disabled by policy"],
+                risk_class="external_sampling",
+                latency_ms=(time.perf_counter() - t0) * 1000,
+            )
+        max_tokens = params.get("maxTokens") if isinstance(params, dict) else None
+        if max_tokens is not None:
+            try:
+                requested = float(max_tokens)
+            except (TypeError, ValueError):
+                requested = -1
+            if requested < 0 or requested > self.config.max_sampling_tokens:
+                return PolicyEvaluation(
+                    decision=Decision.DENY,
+                    rule_id="sampling_max_tokens_exceeded",
+                    reasons=[
+                        f"Sampling maxTokens {max_tokens!r} outside allowed 0..{self.config.max_sampling_tokens}"
+                    ],
+                    risk_class="external_sampling",
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                )
+        return PolicyEvaluation(
+            decision=Decision.ALLOW,
+            rule_id="sampling_allowed",
+            reasons=["Sampling request within policy limits"],
+            risk_class="external_sampling",
+            latency_ms=(time.perf_counter() - t0) * 1000,
+        )
+
+    def evaluate_elicitation(self, message: str) -> PolicyEvaluation:
+        """Block elicitation prompts that ask the user for secrets."""
+        t0 = time.perf_counter()
+        if self.config.block_sensitive_elicitation:
+            ok, reason = check_elicitation_prompt(message)
+            if not ok:
+                return PolicyEvaluation(
+                    decision=Decision.DENY,
+                    rule_id="elicitation_sensitive_request",
+                    reasons=[f"Elicitation blocked ({reason})"],
+                    risk_class="reversible_write",
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                )
+        return PolicyEvaluation(
+            decision=Decision.ALLOW,
+            rule_id="elicitation_allowed",
+            reasons=["Elicitation prompt passed policy checks"],
+            risk_class="reversible_write",
+            latency_ms=(time.perf_counter() - t0) * 1000,
+        )
+
     @staticmethod
     def _extract_notional(args: Dict[str, Any]) -> Optional[float]:
         for key in ("notional_usd", "amount_usd", "notional", "amount", "value_usd"):
@@ -177,11 +260,21 @@ def policy_from_mapping(data):
             ):
                 raise ValueError("expected tool lists")
             settings[key] = set(settings[key])
+    if "allowed_resource_prefixes" in settings:
+        prefixes = settings["allowed_resource_prefixes"]
+        if not isinstance(prefixes, list) or not all(
+            isinstance(v, str) and v.strip() for v in prefixes
+        ):
+            raise ValueError("expected resource prefix list")
+        settings["allowed_resource_prefixes"] = list(prefixes)
     cfg = PolicyConfig(**settings)
     for key, value in vars(cfg).items():
-        if key == "max_order_usd":
+        if key in ("max_order_usd", "max_sampling_tokens"):
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError("invalid cap")
+        elif key == "allowed_resource_prefixes":
+            if type(value) is not list:
+                raise ValueError("incorrect list type")
         elif type(value) not in (bool, set):
             raise ValueError("incorrect switch type")
     return PolicyEngine(cfg)
@@ -225,3 +318,39 @@ class ReloadingPolicy(PolicyEngine):
             )
         return engine.evaluate_tool_call(server_id, tool_name, args, pinned_match,
                                          session_tainted, taint_sources)
+
+    def evaluate_resource_read(self, uri):
+        start = time.perf_counter()
+        try:
+            engine = load_policy(self.path)
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            return PolicyEvaluation(
+                decision=Decision.DENY, rule_id="policy_unavailable",
+                reasons=["Policy file missing or invalid"], risk_class="read_only",
+                latency_ms=(time.perf_counter() - start) * 1000,
+            )
+        return engine.evaluate_resource_read(uri)
+
+    def evaluate_sampling_request(self, server_id, params):
+        start = time.perf_counter()
+        try:
+            engine = load_policy(self.path)
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            return PolicyEvaluation(
+                decision=Decision.DENY, rule_id="policy_unavailable",
+                reasons=["Policy file missing or invalid"], risk_class="external_sampling",
+                latency_ms=(time.perf_counter() - start) * 1000,
+            )
+        return engine.evaluate_sampling_request(server_id, params)
+
+    def evaluate_elicitation(self, message):
+        start = time.perf_counter()
+        try:
+            engine = load_policy(self.path)
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            return PolicyEvaluation(
+                decision=Decision.DENY, rule_id="policy_unavailable",
+                reasons=["Policy file missing or invalid"], risk_class="reversible_write",
+                latency_ms=(time.perf_counter() - start) * 1000,
+            )
+        return engine.evaluate_elicitation(message)

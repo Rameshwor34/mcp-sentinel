@@ -39,6 +39,17 @@ command in the host configuration. Both standard and supervised stdio modes read
 the file at launch. Restart after editing unless you enable `--reload-policy`. An empty allowlist in strict mode denies
 all tool calls. The UI and public playground do not configure the proxy.
 
+The gateway also inspects MCP resources, prompts and server-initiated requests. Add these optional keys to the same policy file:
+
+```json
+{"default_allow_tools": true, "allowed_resource_prefixes": ["file:///workspace/"], "allow_server_sampling": false, "max_sampling_tokens": 2048, "block_sensitive_elicitation": true}
+```
+
+* `allowed_resource_prefixes` restricts `resources/read` URIs. An empty list permits any URI. Path traversal is denied.
+* `allow_server_sampling` and `max_sampling_tokens` govern server-initiated `sampling/createMessage` requests.
+* `block_sensitive_elicitation` denies `elicitation/create` prompts that ask for passwords, card numbers or other secrets.
+* Suspicious text or hidden Unicode in tool, resource or prompt responses marks the session as tainted, so later writes and financial calls require review. These switches apply to both stdio and HTTP modes and reload with `--reload-policy`.
+
 ### Protect a local server
 
 ```sh
