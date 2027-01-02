@@ -64,6 +64,19 @@ def make_http_gateway_handler(
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(raw)
+            # A close with unread POST data can reset the Windows connection
+            # before the client receives an early rejection. Flush first, then
+            # discard only a small, bounded body without parsing or forwarding.
+            if self.command == "POST" and not getattr(self, "_body_read", False):
+                self.close_connection = True
+                self.wfile.flush()
+                try:
+                    remaining = int(self.headers.get("Content-Length", "0"))
+                    if 0 < remaining <= min(max_frame_bytes, 65536):
+                        self.connection.settimeout(0.1)
+                        self.rfile.read1(remaining)
+                except (OSError, ValueError):
+                    pass
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/.well-known/oauth-protected-resource":
@@ -118,6 +131,8 @@ def make_http_gateway_handler(
             # 4. Parse & inspect JSON-RPC request
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+                if length < 0:
+                    raise ValueError("negative body length")
                 if length > max_frame_bytes:
                     self._send_json(
                         {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "jsonrpc_frame_too_large"}},
@@ -125,6 +140,7 @@ def make_http_gateway_handler(
                     )
                     return
                 raw = self.rfile.read(length)
+                self._body_read = True
                 msg = json.loads(raw.decode("utf-8"))
                 frame_ok, frame_reason = validate_jsonrpc_frame(raw, msg, max_bytes=max_frame_bytes)
                 if not frame_ok:
