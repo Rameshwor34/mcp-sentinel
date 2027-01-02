@@ -79,6 +79,16 @@ def test_window(tmp_path, monkeypatch):
             root.update()
             time.sleep(0.01)
         assert "intact across 2" in viewer.verify_label.get()
+        saved = tmp_path / "checkpoint.json"
+        monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **kw: str(saved))
+        monkeypatch.setattr(filedialog, "askopenfilename", lambda **kw: str(saved))
+        for save, expected in [(True, "Checkpoint saved"), (False, "Matched first 2")]:
+            viewer.checkpoint_dialog(save)
+            until = time.monotonic() + 4
+            while viewer.verifying and time.monotonic() < until:
+                root.update()
+                time.sleep(0.01)
+            assert expected in viewer.verify_label.get()
         viewer.metrics["All decisions"][1].invoke()
         viewer.order("gateway_latency_ms")
         assert viewer.filtered[0]["decision"] == "ALLOW"
@@ -438,3 +448,57 @@ def test_daily_integrity(tmp_path, monkeypatch, capsys):
     assert [r["status"] for r in reports] == ["intact", "history_changed", "history_changed"]
     assert "History changed" in verification_label(reports[1])
     assert "secret" not in str(reports)
+
+
+def test_merkle_checkpoint(tmp_path, capsys):
+    import hashlib
+    import sqlite3
+    from contextlib import closing
+    from cli.main import main
+    from sentinel_core.audit_monitor import merkle_root
+
+    db = tmp_path / "ledger.db"
+    ledger(db)
+    saved = tmp_path / "baseline.json"
+    cmd = ["audit-monitor", str(db)]
+    save = [*cmd, "--save-checkpoint", str(saved)]
+    compare = [*cmd, "--checkpoint", str(saved)]
+    assert main(save) == 0
+    assert json.loads(capsys.readouterr().out)["checkpoint_saved"]
+    raw = saved.read_bytes()
+    assert b"secret" not in raw and b"agent" not in raw
+    assert main(save) == 1 and saved.read_bytes() == raw
+    assert main(compare) == 0
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("DELETE FROM security_events WHERE seq=2")
+        conn.commit()
+        assert main(cmd) == 0
+        capsys.readouterr()
+        assert main(compare) == 1
+        assert json.loads(capsys.readouterr().out)["status"] == "checkpoint_mismatch"
+        saved.unlink()
+        assert main(save) == 0
+        baseline = json.loads(saved.read_bytes())
+        saved.write_text(json.dumps(dict(baseline, root="0" * 64)))
+        assert main(compare) == 1
+        saved.write_text("{}")
+        assert main(compare) == 1
+        saved.write_text(json.dumps(baseline))
+        conn.execute("DELETE FROM security_events")
+        conn.commit()
+    ledger(db)
+    assert main(compare) == 0
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE security_events(seq INTEGER PRIMARY KEY, event_hash TEXT)")
+        nodes = []
+        for i in range(1, 18):
+            digest = bytes([i]) * 32
+            conn.execute("INSERT INTO security_events VALUES (?,?)", (i, digest.hex()))
+            nodes.append(hashlib.sha256(b"\x00" + digest).digest())
+            layer = nodes[:]
+            while len(layer) > 1:
+                layer = [
+                    hashlib.sha256(b"\x01" + layer[k] + layer[k + 1]).digest()
+                    for k in range(0, len(layer) - 1, 2)
+                ] + ([layer[-1]] if len(layer) % 2 else [])
+            assert merkle_root(conn, i) == layer[0].hex()

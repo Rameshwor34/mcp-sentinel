@@ -550,4 +550,15 @@ Run `sentinel audit-monitor audit.db --minimum-free 1073741824` for a read-only 
 
 Add `--daily` to keep the foreground process running. It checks immediately and waits 24 hours after each check. Monitor the healthy field on stdout for alerts. Ctrl+C stops the process. No system service is installed.
 
-The daily process remembers the last intact nonempty chain length and final hash in memory. The desktop Verify ledger button keeps a separate baseline per opened path during the session. A shorter chain or a different hash at that position reports changed history. Investigate unexpected changes against an independently retained backup. Restarts reset the baseline. Initial checks cannot establish completeness or identify prior truncation. A quiet ledger may be intact even when a gateway has stopped reporting.
+The daily process remembers the last intact nonempty chain length and final hash in memory. The desktop Verify ledger button keeps a separate baseline per opened path during the session. A shorter chain or a different hash at that position reports changed history. Investigate unexpected changes against an independently retained backup. Restarts reset the in-memory baseline. Use a saved checkpoint below to verify an earlier prefix across restarts. Initial checks cannot establish completeness or identify prior truncation. A quiet ledger may be intact even when a gateway has stopped reporting.
+
+### Carry a trusted checkpoint across restarts
+
+1. On a trusted, nonempty ledger, run `sentinel audit-monitor audit.db --save-checkpoint baseline.json`. Choose a fresh filename. Existing files are never replaced.
+2. Keep a protected copy separate from the ledger. Anyone who can replace both files can substitute a different history. This checkpoint is unsigned.
+3. Run `sentinel audit-monitor audit.db --checkpoint baseline.json` after a restart. Add `--daily` for ongoing checks with that baseline. The process loads the checkpoint once and tracks newer entries in memory. Export a new checkpoint periodically to cover newer entries across restarts.
+4. To advance the baseline, run `sentinel audit-monitor audit.db --checkpoint baseline.json --save-checkpoint next.json`. A mismatch blocks export. Preserve earlier checkpoints for investigation.
+
+On desktop, open the SQLite ledger and use **Ledger > Save checkpoint** or **Ledger > Compare checkpoint**. The check covers the whole ledger regardless of filters. Select the trusted file again after restarting.
+
+The sentinel-merkle-v1 JSON file stores only the format, event count and SHA-256 Merkle root. Leaves hash a zero byte followed by the raw event digest in sequence order. Parents hash byte 01 followed by the left and right digests. Unpaired nodes move up unchanged. Comparison verifies the full chain and the saved prefix, allowing later appends. The monitor reports checkpoint_mismatch for a conflicting prefix and unavailable for unreadable checkpoints or failed exports.

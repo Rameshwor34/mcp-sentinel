@@ -476,7 +476,7 @@ def site_check(browser, url):
         page.locator(f'[data-stage="{i}"]').click()
         assert page.locator("#command").inner_text().startswith("sentinel " + cmd)
     for mode, expected in [
-        ("monitor", "sentinel audit-monitor audit.db --daily"),
+        ("monitor", "sentinel audit-monitor audit.db --save-checkpoint baseline.json\nsentinel audit-monitor audit.db --checkpoint baseline.json --daily"),
         ("desktop", "sentinel-desktop --demo"),
         ("cli", "sentinel learn"),
         ("web", "sentinel ui"),
@@ -486,7 +486,7 @@ def site_check(browser, url):
         assert button.get_attribute("aria-pressed") == "true"
         assert page.locator("#install").text_content().splitlines()[2:] == [
             "python -m pip install .",
-            expected,
+            *expected.splitlines(),
         ]
         assert page.locator(".launch [aria-pressed=true]").count() == 1
     page.locator('a[href="decisions.html"]').click()

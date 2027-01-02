@@ -747,6 +747,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_monitor.add_argument("source", type=Path)
     sp_monitor.add_argument("--daily", action="store_true", help="Repeat every 24 hours until interrupted")
     sp_monitor.add_argument("--minimum-free", type=int, default=0, help="Required free bytes on ledger volume")
+    sp_monitor.add_argument("--checkpoint", type=Path, help="Compare against a trusted Merkle checkpoint")
+    sp_monitor.add_argument("--save-checkpoint", type=Path, help="Export to a new file after a one-time verification")
     sp_monitor.set_defaults(func=monitor)
 
     sp_usage = sub.add_parser("usage", help="Report tool decisions and optional internal allocations by server")

@@ -177,6 +177,8 @@ def _read_events(path):
 
 
 def verification_label(report):
+    if report["status"] == "checkpoint_mismatch":
+        return "Saved checkpoint does not match"
     if report["status"] == "history_changed":
         return "History changed since last check"
     if report["status"] == "broken":
@@ -359,6 +361,12 @@ class Viewer:
         tk.Label(
             top, text="MCP Sentinel", font=("Segoe UI", 19, "bold"), bg=bg, fg=accent
         ).pack(side="left")
+        menu = tk.Menu(root)
+        checks_menu = tk.Menu(menu, tearoff=False)
+        checks_menu.add_command(label="Save checkpoint...", command=lambda: self.checkpoint_dialog(True))
+        checks_menu.add_command(label="Compare checkpoint...", command=lambda: self.checkpoint_dialog(False))
+        menu.add_cascade(label="Ledger", menu=checks_menu)
+        root.configure(menu=menu)
         for label, callback in [
             ("Save selection", self.save),
             ("Refresh", self.reload),
@@ -721,7 +729,23 @@ class Viewer:
                 "Enter opens a trace   /   F3 and Shift+F3 follow a rule   /   Exports include event and trace IDs"
             )
 
-    def verify(self):
+    def checkpoint_dialog(self, save):
+        from tkinter import filedialog
+
+        if not self.ledger or self.verifying:
+            self.info.set("Open a SQLite ledger and wait for any current check to finish.")
+            return
+        if save:
+            name = filedialog.asksaveasfilename(title="Save a new Merkle checkpoint", defaultextension=".json", confirmoverwrite=False)
+        else:
+            name = filedialog.askopenfilename(title="Compare with a trusted Merkle checkpoint")
+        if name:
+            if save:
+                self.verify(export=Path(name))
+            else:
+                self.verify(anchor_path=Path(name))
+
+    def verify(self, *, export=None, anchor_path=None):
         if self.verifying or not self.path or not self.ledger:
             return
         generation, path = self.generation, self.path
@@ -733,8 +757,16 @@ class Viewer:
 
         def worker():
             try:
-                report, checkpoint = inspect_ledger(path, previous)
-                queue.put((verification_label(report), checkpoint))
+                from sentinel_core.audit_monitor import load_checkpoint
+
+                anchor = load_checkpoint(anchor_path) if anchor_path else None
+                report, checkpoint = inspect_ledger(path, previous, anchor=anchor, export=export)
+                message = verification_label(report)
+                if checkpoint and export:
+                    message = "Checkpoint saved"
+                elif checkpoint and anchor:
+                    message = f"Matched first {anchor['events']:,} entries"
+                queue.put((message, checkpoint))
             except (
                 OSError,
                 ValueError,
@@ -745,7 +777,7 @@ class Viewer:
                 OverflowError,
                 sqlite3.Error,
             ):
-                queue.put(("Could not verify this ledger.", None))
+                queue.put(("Check ledger and checkpoint files." if export or anchor_path else "Could not verify this ledger.", None))
 
         def poll():
             if queue.empty():
