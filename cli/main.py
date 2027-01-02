@@ -415,7 +415,12 @@ def _cmd_support_bundle(args: argparse.Namespace) -> int:
     bundle = collect_redacted_support_bundle(env_cfg)
     raw = json.dumps(bundle, indent=2)
     if args.out:
-        Path(args.out).write_text(raw, encoding="utf-8")
+        try:
+            with open(args.out, "x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
+                stream.write(raw)
+        except OSError:
+            print("Cannot save support bundle. Choose a new filename in a writable directory.", file=sys.stderr)
+            return 1
         print(f"Redacted support bundle written to {args.out}")
     else:
         print(raw)

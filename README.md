@@ -307,6 +307,15 @@ mcp-sentinel/
 Apache License 2.0 — see [LICENSE](LICENSE).
 
 
+## Collect support diagnostics
+
+Run `sentinel support-bundle --out diagnostics.json` with a new filename.
+The report contains the platform, Python version, collection time and names
+of `MCP_SENTINEL_*` environment variables. Values are masked except for
+recognized boolean settings of `MCP_SENTINEL_METADATA_ONLY`. Review the
+file before sharing, particularly any custom variable names. The same
+redaction applies to `/api/support-bundle`. No report is sent automatically.
+
 ## Verify a release locally
 
 In a development environment with Git, Python 3.12, pip, setuptools 77+

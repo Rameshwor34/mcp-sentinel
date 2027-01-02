@@ -133,11 +133,15 @@ class UsageMeter:
 
 def collect_redacted_support_bundle(config: Dict[str, Any]) -> Dict[str, Any]:
     """One-command redacted support diagnostics collector (item 483)."""
-    secret_keys = ("secret", "password", "token", "key", "dsn")
-    redacted_cfg = {
-        k: ("[REDACTED]" if any(sk in k.lower() for sk in secret_keys) else v)
-        for k, v in config.items()
-    }
+    # Never serialize arbitrary values, including URLs, paths and nested objects.
+    redacted_cfg = {k: "[REDACTED]" for k in config}
+    for name, permitted in (
+        ("region", {"us", "eu", "uk", "apac"}),
+        ("MCP_SENTINEL_METADATA_ONLY", {"0", "1", "true", "false"}),
+    ):
+        value = config.get(name)
+        if isinstance(value, str) and value.lower() in permitted:
+            redacted_cfg[name] = value.lower()
     return {
         "python_version": sys.version.split()[0],
         "platform": platform.platform(),
