@@ -304,3 +304,32 @@ def test_latency_heatmap(tmp_path):
         and "private-marker" not in html
     )
     assert "default-src 'none'" in html
+
+
+def test_latency_budget(tmp_path, capsys):
+    from sentinel_core.latency_report import budget
+    from cli.main import main
+
+    assert budget({}, 20, 9900)["met"] is None
+    for threshold, target in [(0, 1), (float("inf"), 50), (5, 0), (5, 10001)]:
+        with pytest.raises(ValueError):
+            budget({}, threshold, target)
+    result = budget({"b": [[20] * 99], "a": [[21]]}, 20, 9900)
+    assert (
+        result["met"]
+        and result["remaining"] == 0
+        and result["servers"][0]["server"] == "a"
+    )
+    assert not budget({"a": [[20] * 98 + [21]]}, 20, 9900)["met"]
+    db = tmp_path / "db"
+    ledger(db)
+    args = ["latency-budget", str(db)]
+    assert main(args) == 0
+    assert main(args + ["--limit-ms", "2"]) == 1
+    capsys.readouterr()
+    rows, _ = read_events(db)
+    del rows[0]["gateway_latency_ms"]
+    snap = tmp_path / "sample.json"
+    snap.write_text(json.dumps({"events": rows}))
+    assert main(["latency-budget", str(snap)]) == 2
+    assert json.loads(capsys.readouterr().out)["missing"] == 1

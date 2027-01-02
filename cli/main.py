@@ -401,6 +401,25 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_latency_budget(args):
+    from cli.desktop import read_events
+    from sentinel_core.latency_report import aggregate, budget
+    import sqlite3
+
+    try:
+        rows, limited = read_events(args.source)
+        report = budget(aggregate(rows), args.limit_ms, args.target_bp)
+    except (sqlite3.Error, OSError, TypeError, ValueError, KeyError, AttributeError, RecursionError, OverflowError):
+        print("Invalid event source or latency target.", file=sys.stderr)
+        return 2
+    report.update(limit_ms=args.limit_ms, target_bp=args.target_bp, truncated=limited,
+                  missing=len(rows)-report["total"])
+    print(json.dumps(report, indent=2))
+    if limited or report["met"] is None or report["missing"]:
+        return 2
+    return 0 if report["met"] else 1
+
+
 def _cmd_policy_check(args: argparse.Namespace) -> int:
     from sentinel_core.policy_checks import check_policy
     from sentinel_core.policy_fixtures import MAX_BYTES, parse_cases
@@ -691,6 +710,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.add_argument("--token-file", type=Path, help="Require a local operator token on all routes (loopback only)")
     sp_ui.set_defaults(func=_cmd_ui)
+    sp_budget = sub.add_parser("latency-budget", help="Check recorded gateway latency against a sample target")
+    sp_budget.add_argument("source", type=Path, help="SQLite ledger or desktop JSON snapshot")
+    sp_budget.add_argument("--limit-ms", type=float, default=20.0)
+    sp_budget.add_argument("--target-bp", type=int, default=9900, help="Required fraction in basis points (9900 means 99 percent)")
+    sp_budget.set_defaults(func=_cmd_latency_budget)
     sp_check = sub.add_parser(
         "policy-check", help="Lint a gateway policy and optionally test fictional calls offline"
     )

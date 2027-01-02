@@ -44,6 +44,14 @@ It groups the filtered gateway timings into four-hour UTC windows across all sel
 Switch between P50, P95 and P99 and check sample counts before interpreting slow decisions.
 Missing measurements are excluded. Review server names before sharing.
 
+The [latency budget](https://rameshwor34.github.io/mcp-sentinel/latency.html#budget)
+compares three sample targets and ranks up to five servers by slow decisions.
+For a custom check run `sentinel latency-budget snapshot.json --limit-ms 20 --target-bp 9900`.
+This requires 99% of the selected observations to finish within 20 ms.
+Exit 0 means the target was met, 1 means it was missed and 2 means the
+input was invalid, incomplete, empty or truncated. The viewer reads up to
+5,000 rows. A filtered snapshot cannot establish service uptime.
+
 Use **Save alert groups** to group the filtered denials and review requests
 by server, tool, rule and decision. A gap over five minutes starts a new
 group. The offline HTML report includes event and trace identifiers. Review

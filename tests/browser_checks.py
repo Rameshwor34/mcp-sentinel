@@ -489,6 +489,12 @@ def site_check(browser, url):
         ]
         assert page.locator(".launch [aria-pressed=true]").count() == 1
     page.locator('a[href="latency.html"]').click()
+    assert page.locator(".g1").is_visible()
+    page.locator("#goal2").check()
+    assert page.locator(".g2 .stats b").all_text_contents() == ["7", "3", "4"]
+    assert "Finance" in page.locator(".g2 li").inner_text()
+    page.locator("#goal0").check()
+    assert page.locator(".g0").is_visible()
     assert page.locator(".p95:visible").count() == 35
     assert page.locator(".p95.l3:visible").count() == 1
     page.locator("#p50").check()

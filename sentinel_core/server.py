@@ -101,53 +101,68 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self) -> None:  # noqa: N802
-        """Run fictional policy fixtures on the operator-selected launch snapshot."""
-        from .policy_fixtures import MAX_BYTES, parse_cases
-        from .policy_checks import check_policy
-
-        self.close_connection = True
-        path = urlparse(self.path).path
-        if path != "/api/policy/check":
-            self._send_json({"error": "Not found"}, status=404)
-            return
-        engine = getattr(self.server, "policy_engine", None)
-        if engine is None or not getattr(self.server, "token_file", None):
-            self._send_json({"error": "Policy checks disabled"}, status=404)
-            return
-        if not self._authorized():
-            return
-        port = self.server.server_port
-        hosts = self.headers.get_all("Host", [])
-        origins = self.headers.get_all("Origin", [])
-        if (self.server.server_address[0] != "127.0.0.1"
-                or hosts not in ([f"localhost:{port}"], [f"127.0.0.1:{port}"])
-                or origins and origins != ["http://" + hosts[0]]):
-            self._send_json({"error": "Local clients only"}, status=403)
-            return
-        if (len(self.headers.get_all("Content-Type", [])) != 1
-                or self.headers.get_content_type() != "application/json"
-                or "Content-Encoding" in self.headers):
-            self._send_json({"error": "Expected JSON"}, status=415)
-            return
-        lengths = self.headers.get_all("Content-Length", [])
-        if ("Transfer-Encoding" in self.headers or len(lengths) != 1
-                or not re.fullmatch("[0-9]{1,10}", lengths[0])):
-            self._send_json({"error": "Invalid request length"}, status=400)
-            return
-        size = int(lengths[0])
-        if size > MAX_BYTES:
-            self._send_json({"error": "Fixture file exceeds 1 MiB"}, status=413)
-            return
+        self._body_started = False
         try:
-            self.connection.settimeout(5)
-            raw = self.rfile.read(size)
-            if len(raw) != size:
-                raise ValueError("Truncated request")
-            result = check_policy(engine, parse_cases(raw))
-        except (ValueError, TypeError, OSError, OverflowError, RecursionError):
-            self._send_json({"error": "Invalid policy fixtures"}, status=400)
-            return
-        self._send_json(result)
+            from .policy_fixtures import MAX_BYTES, parse_cases
+            from .policy_checks import check_policy
+
+            self.close_connection = True
+            path = urlparse(self.path).path
+            if path != "/api/policy/check":
+                self._send_json({"error": "Not found"}, status=404)
+                return
+            engine = getattr(self.server, "policy_engine", None)
+            if engine is None or not getattr(self.server, "token_file", None):
+                self._send_json({"error": "Policy checks disabled"}, status=404)
+                return
+            if not self._authorized():
+                return
+            port = self.server.server_port
+            hosts = self.headers.get_all("Host", [])
+            origins = self.headers.get_all("Origin", [])
+            if (self.server.server_address[0] != "127.0.0.1"
+                    or hosts not in ([f"localhost:{port}"], [f"127.0.0.1:{port}"])
+                    or origins and origins != ["http://" + hosts[0]]):
+                self._send_json({"error": "Local clients only"}, status=403)
+                return
+            if (len(self.headers.get_all("Content-Type", [])) != 1
+                    or self.headers.get_content_type() != "application/json"
+                    or "Content-Encoding" in self.headers):
+                self._send_json({"error": "Expected JSON"}, status=415)
+                return
+            lengths = self.headers.get_all("Content-Length", [])
+            if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                    or not re.fullmatch("[0-9]{1,10}", lengths[0])):
+                self._send_json({"error": "Invalid request length"}, status=400)
+                return
+            size = int(lengths[0])
+            if size > MAX_BYTES:
+                self._send_json({"error": "Fixture file exceeds 1 MiB"}, status=413)
+                return
+            try:
+                self.connection.settimeout(5)
+                self._body_started = True
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    raise ValueError("Truncated request")
+                result = check_policy(engine, parse_cases(raw))
+            except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                self._send_json({"error": "Invalid policy fixtures"}, status=400)
+                return
+            self._send_json(result)
+
+        finally:
+            # Windows can reset a connection with unread data before the
+            # client sees an early rejection. Drain only a bounded prefix.
+            if not self._body_started:
+                try:
+                    self.wfile.flush()
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if 0 < size <= 65536:
+                        self.connection.settimeout(0.1)
+                        self.rfile.read(size)
+                except (ValueError, OSError):
+                    pass
 
     def do_GET(self) -> None:  # noqa: N802
         if not self._authorized():

@@ -21,6 +21,65 @@ def aggregate(rows):
     return dict(sorted(buckets.items()))
 
 
+def budget(data, limit_ms, target_bp):
+    """Whole-event budget for measured rows, using integer basis points."""
+    if type(target_bp) is not int or not 1 <= target_bp <= 10000:
+        raise ValueError("Target must be 1 to 10000 basis points")
+    if (
+        type(limit_ms) not in (float, int)
+        or not math.isfinite(limit_ms)
+        or limit_ms <= 0
+    ):
+        raise ValueError("Expected a positive latency threshold")
+    servers = []
+    for server, cells in data.items():
+        total = sum(map(len, cells))
+        slow = sum(v > limit_ms for cell in cells for v in cell)
+        servers.append(dict(server=server, total=total, slow=slow))
+    total = sum(s["total"] for s in servers)
+    slow = sum(s["slow"] for s in servers)
+    allowed = total * (10000 - target_bp) // 10000
+    return dict(
+        total=total,
+        slow=slow,
+        allowed=allowed,
+        remaining=allowed - slow,
+        met=slow <= allowed if total else None,
+        servers=sorted(servers, key=lambda s: (-s["slow"], s["server"])),
+    )
+
+
+def budget_panel(data):
+    if not data:
+        return (
+            "<section><h2>Latency budget</h2>No measured events to evaluate.</section>"
+        )
+    options = []
+    panels = []
+    for n, (limit, target) in enumerate(((5, 9500), (20, 9900), (100, 9990))):
+        result = budget(data, limit, target)
+        options.append(
+            f'<input type="radio" name="goal" id="goal{n}" {"checked" if n == 1 else ""}><label for="goal{n}">{target / 100:g}% within {limit} ms</label>'
+        )
+        balance = result["remaining"]
+        state = "remaining" if balance >= 0 else "over budget"
+        slow = result["slow"]
+        leaders = "".join(
+            f"<li><b>{escape(r['server'] or '(unknown)')}</b> · {r['slow']:,} of {r['total']:,} slow</li>"
+            for r in result["servers"][:5]
+            if r["slow"]
+        )
+        panels.append(f"""<div class="goal g{n}"><div class="stats">
+        <div><small>Slow decisions</small><b>{slow:,}</b></div>
+        <div><small>Allowed by target</small><b>{result["allowed"]:,}</b></div>
+        <div class="{"bad" if balance < 0 else "good"}"><small>Decisions {state}</small><b>{abs(balance):,}</b></div></div>
+        {"<h3>Top contributors</h3><ol>" + leaders + "</ol>" if leaders else "<p>All measured decisions met this threshold.</p>"}</div>""")
+    return f"""<section id="budget"><h2>Latency budget</h2>
+    <p>Choose a sample target. A decision is slow when its gateway time exceeds the threshold. The allowance rounds down to whole events across the selection.</p>
+    {"".join(options)}{"".join(panels)}
+    <small>Based on recorded timings only. Missing events, outages and upstream execution are outside this calculation.</small></section>"""
+
+
 def render(rows, demo=False, limited=False):
     data = aggregate(rows)
     total = sum(len(cell) for cells in data.values() for cell in cells)
@@ -72,6 +131,9 @@ td span{{display:none;font:600 16px/2 monospace;border-radius:5px}}small{{color:
 #p50:checked~div .p50,#p95:checked~div .p95,#p99:checked~div .p99{{display:block}}
 .l0{{background:#e1f7ef}}.l1{{background:#86dfc3}}.l2{{background:#ffdc91}}.l3{{background:#953921;color:white}}
 .legend{{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;margin-top:18px}}.legend span{{padding:4px 10px;border-radius:4px}}
+.goal{{display:none}}#goal0:checked~.g0,#goal1:checked~.g1,#goal2:checked~.g2{{display:block}}
+h2{{margin:0}}.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0}}
+.stats div{{border:1px solid #d5e1e3;border-radius:10px;padding:14px}}.stats b{{display:block;font-size:26px}}.bad{{background:#fff0e8;color:#913b1f}}.good{{background:#e1f7ef;color:#00584a}}li{{overflow-wrap:anywhere}}
 summary{{font-weight:600;cursor:pointer}}:focus-visible{{outline:3px solid #007560;outline-offset:2px}}
 </style></head><body><main><header><strong>MCP Sentinel · {label}</strong><h1>Gateway latency</h1>
 <p>{total:,} measurements · {len(data):,} servers · {len(rows) - total:,} missing values excluded</p></header>
@@ -81,5 +143,6 @@ summary{{font-weight:600;cursor:pointer}}:focus-visible{{outline:3px solid #0075
 <input type="radio" name="pct" id="p99"><label for="p99">P99</label>
 <div class="scroll" tabindex="0" role="region" aria-label="Latency table"><table aria-label="Gateway latency in milliseconds"><thead><tr><th scope="col">Server</th>{headers}<th scope="col">All hours</th></tr></thead><tbody>{"".join(body)}</tbody></table></div>
 <div class="legend"><span class="l0">Under 5 ms</span><span class="l1">5 to &lt;20 ms</span><span class="l2">20 to &lt;100 ms</span><span class="l3">100 ms or more</span><span>— No data</span></div></section>
+{budget_panel(data)}
 <details><summary>How to read this report</summary><p>P50 shows a typical observation. P95 and P99 highlight slower decisions. Each cell uses the nearest index to the percentile times the sample count minus one, as in Sentinel metrics. Small samples can make tail readings unstable. All hours combines the underlying observations. Colors are illustrative and do not indicate SLA violations. These measurements exclude upstream execution time.</p></details>
 </main></body></html>"""
