@@ -11,6 +11,13 @@ def test_rehearsal(tmp_path):
     registry = tmp_path / "seeds.db"
     before = quality.rehearsal(seed=17, registry=registry)
     assert before["passed"]
+    assert before["provenance"]["suite_digest"] and before["checks"]["deterministic"]
+    assert (
+        before["measurements"]["machine"] and before["measurements"]["elapsed_ns"] > 0
+    )
+    assert quality.Clock().advance(1.5) == 1.5
+    rows = quality.generated(17, 30)
+    assert rows == sorted(rows, key=lambda item: (item["ms"], item["id"]))
     assert quality.exercise(before["smallest_refusal"])[-1] is False
     assert all(
         row["missing"] is not None for row in before["fixtures"]["coverage"].values()
@@ -32,7 +39,17 @@ def test_learning(tmp_path):
     first = learning.sandbox("audit", progress)
     assert first["passed"] and first["removed"]
     second = learning.sandbox(progress=progress)
+    assert first["exercises"]["audit"]["timeline"][-1]["decision"] == "DENY"
     assert "audit" not in second["exercises"]
+    assert second["exercises"]["manifest"]["diff"]["changed"]["lookup"]["fields"][0][
+        "values"
+    ] == ["region"]
+    assert second["exercises"]["graph"]["routes"][0]["nodes"] == [
+        "caller",
+        "viewer",
+        "source",
+    ]
+    assert second["exercises"]["policy"]["cases"][1]["decision"] == "REQUIRE_HITL"
     assert set(second["completed"]) == set(learning.LESSONS)
     assert main(["learn", "--progress-file", str(progress)]) == 0
 
@@ -74,4 +91,27 @@ def test_trial_detects_residue_and_reports_gaps(tmp_path, monkeypatch):
     assert report["checks"]["temporary_directory_removed"]
     assert page.read_text().count('class="missing"') == sum(
         len(row["missing"]) for row in report["fixtures"]["coverage"].values()
+    )
+
+
+def test_guide():
+    from sentinel_core.server import OPENAPI_SPEC
+
+    guide = OPENAPI_SPEC.with_name("LEARNING.md").read_text(encoding="utf8")
+    for section in (
+        "Discovery and configuration",
+        "Decision glossary",
+        "Troubleshooting by symptom",
+        "Local privacy map",
+        "Uninstall checklist",
+        "Contributor ownership and starter work",
+    ):
+        assert section in guide
+    assert "utility cost of 0.6" in guide and "0.09" in guide
+    assert "sentinel_core/gateway.py" in guide and "test_offline.py" in guide
+    assert (
+        len(
+            guide.split("## Uninstall checklist")[1].split("##")[0].strip().splitlines()
+        )
+        >= 5
     )

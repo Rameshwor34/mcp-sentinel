@@ -20,6 +20,14 @@ def editor_check(browser, root):
     file.write_text(workbench.editor(source), encoding="utf8")
     page = browser.new_page()
     page.goto(file.as_uri())
+    page.locator("#scenario").select_option(label="small / args.amount = 101")
+    assert "REQUIRE_HITL" in page.locator("#verdict").inner_text()
+    page.locator("#origin").click()
+    assert page.locator("#source-0 pre").is_visible()
+    page.locator("#scenario").select_option(label="small / tainted = true")
+    assert "Fallback" in page.locator("#verdict").inner_text()
+    assert page.locator("#origin").is_hidden()
+    assert page.locator("#known option[value='args.amount']").count() == 1
     page.locator("#draft").fill('{"rules":[]}')
     page.reload()
     assert page.locator("#draft").input_value() == '{"rules":[]}'
@@ -49,6 +57,10 @@ def dashboard_check(browser, root):
     file = root / "sample.json"
     file.write_text(json.dumps({"events": events * 12}))
 
+    class BrowserHandler(server.SentinelAPIHandler):
+        # Idle speculative browser connections should not delay test teardown.
+        timeout = 3
+
     def fake_scan():
         return dict(servers=[], summary={"total_servers": 0}, findings=[])
 
@@ -56,7 +68,7 @@ def dashboard_check(browser, root):
         patch.dict(os.environ, MCP_SENTINEL_DB=str(root / "browser.db")),
         patch.object(server, "scan_local_clients", fake_scan),
         patch.object(governance, "scan_local_clients", fake_scan),
-        ThreadingHTTPServer(("127.0.0.1", 0), server.SentinelAPIHandler) as http,
+        ThreadingHTTPServer(("127.0.0.1", 0), BrowserHandler) as http,
     ):
         thread = Thread(target=http.serve_forever, daemon=True)
         http.daemon_threads = False
@@ -77,6 +89,12 @@ def dashboard_check(browser, root):
                 "Updated" in s
                 for s in page.locator(".panelTools span").all_text_contents()
             )
+            page.locator(".skip").focus()
+            page.keyboard.press("Enter")
+            assert page.evaluate("document.activeElement.id") == "main"
+            page.locator("#help").click()
+            assert "Escape" in page.locator("#keys").inner_text()
+            page.keyboard.press("Escape")
             page.locator("#palette").click()
             page.keyboard.press("Escape")
             assert page.locator("#palette").evaluate("el=>el===document.activeElement")
@@ -87,6 +105,30 @@ def dashboard_check(browser, root):
             page.keyboard.press("Control+k")
             page.locator("#query").fill("Execution")
             page.keyboard.press("Enter")
+            assert "No events" in page.locator("#summary").inner_text()
+            page.locator("#tab-inspector .focusToggle").click()
+            assert not page.locator("header").is_visible()
+            page.keyboard.press("Escape")
+            assert page.locator("header").is_visible()
+            page.locator("#timeFrom").fill("2026-05-01T01:00")
+            page.locator("#timeTo").fill("2026-01-01T01:00")
+            page.locator("#applyFilter").click()
+            page.locator("#issues a").click()
+            assert page.evaluate("document.activeElement.id") == "timeTo"
+            page.locator("#timeFrom").fill("")
+            page.locator("#timeTo").fill("")
+            page.locator("#pause").click()
+            page.route(
+                "**/api/events?*",
+                lambda route: route.fulfill(json={"events": events[:3]}),
+            )
+            page.locator("#refreshBtn").click()
+            page.locator("#pause").filter(has_text="3 new").wait_for()
+            assert "No events" in page.locator("#summary").inner_text()
+            page.locator('main[aria-busy="false"]').wait_for()
+            page.unroute("**/api/events?*")
+            page.locator("#pause").click()
+            assert "3 of 3" in page.locator("#summary").inner_text()
             page.locator("#pause").click()
             assert "Resume" in page.locator("#pause").inner_text()
             page.locator("#file").set_input_files(file)
@@ -96,9 +138,25 @@ def dashboard_check(browser, root):
                 page.locator("#events-scroll table").get_attribute("aria-rowcount")
                 == "1153"
             )
+            assert (
+                page.locator("#events-scroll").evaluate(
+                    "el=>getComputedStyle(el).resize"
+                )
+                == "vertical"
+            )
+            assert (
+                page.locator("#rows td").first.evaluate(
+                    "el=>getComputedStyle(el).position"
+                )
+                == "sticky"
+            )
+            assert "Z" in page.locator("#rows tr").first.inner_text()
+            assert "denied" in page.locator("#distributionSummary").text_content()
             page.locator("#events-scroll").evaluate("el=>el.scrollTop=el.scrollHeight")
             page.locator('tr[aria-rowindex="1153"]').wait_for()
             assert page.locator("#rows img").count() == 0
+            page.get_by_text("How to read decisions").click()
+            assert page.get_by_text("ALLOW passed", exact=False).is_visible()
             page.locator("#searchTool").fill("write")
             page.locator("#applyFilter").click()
             assert "372" in page.locator("#summary").inner_text()
@@ -108,6 +166,8 @@ def dashboard_check(browser, root):
                 page.locator("#event-head th").first.get_attribute("aria-sort")
                 == "ascending"
             )
+            page.locator("#event-head button").first.click()
+            page.locator("#statusText").filter(has_text="descending").wait_for()
             page.locator("#compare").click()
             page.locator("#leftList li").first.wait_for()
             assert (
@@ -140,22 +200,62 @@ def dashboard_check(browser, root):
             page.locator("#inspectSelection").click()
             page.locator("#settings").click()
             page.locator("#density").select_option("dense")
+            page.locator("#spacing").press("End")
+            assert (
+                page.evaluate(
+                    "getComputedStyle(document.documentElement).getPropertyValue('--space').trim()"
+                )
+                == "2"
+            )
+            assert (
+                page.evaluate(
+                    "JSON.parse(localStorage.getItem('sentinel-view-v1')).density"
+                )
+                == "dense"
+            )
+            page.emulate_media(media="print", reduced_motion="reduce")
+            assert page.locator("#workspace").is_hidden()
+            page.emulate_media(media="screen", reduced_motion="reduce")
+            assert (
+                page.evaluate("getComputedStyle(document.body).animationName") == "none"
+            )
             page.locator("#auditView").click()
             assert "Missing labels: none" in page.locator("#checks").inner_text()
             page.set_viewport_size({"width": 340, "height": 780})
+            page.locator("html").evaluate("el=>el.style.fontSize='125%'")
             for mode in ("pseudo", "rtl", "standard"):
                 page.locator("#language").select_option(mode)
+                if mode == "rtl":
+                    assert page.locator("html").get_attribute("dir") == "rtl"
+                if mode == "pseudo":
+                    assert page.locator("#settings").inner_text().startswith("[")
                 assert page.evaluate(
                     "document.documentElement.scrollWidth<=window.innerWidth"
                 ), mode
+            page.locator("html").evaluate("el=>el.style.fontSize=''")
+            assert "Pairs less than" in page.locator("#checks").inner_text()
             page.locator("#reset").click()
+            assert page.locator("#density").input_value() == "normal"
+            assert page.locator("#rows tr").count() > 0
             page.locator("#live").click()
             page.locator("#themeBtn").click()
             page.locator('main[aria-busy="false"]').wait_for()
             assert page.locator("html").get_attribute("data-theme") == "light"
+            page.route(
+                "**/api/events?*",
+                lambda route: route.fulfill(json={"events": "bad-response"}),
+            )
+            page.locator("#refreshBtn").click()
+            page.locator("#fresh-inspector").filter(has_text="Unavailable").wait_for(
+                state="attached"
+            )
+            assert "bad-response" not in page.locator("#fresh-inspector").text_content()
+            page.locator('main[aria-busy="false"]').wait_for()
             page.close()
             assert not errors, errors
         finally:
+            if not page.is_closed():
+                page.close()
             http.shutdown()
             thread.join(2)
 
@@ -215,6 +315,37 @@ def trends_check(browser, root):
     page.close()
 
 
+def history_check(browser, root):
+    from sentinel_core import graph_review, archive_review, trends
+
+    first = graph_review.fixture("node a Tool")
+    second = graph_review.fixture("node a Tool\nnode b Credential\nedge a Uses b")
+    page = browser.new_page()
+    page.set_default_timeout(5000)
+    path = root / "timeline.html"
+    path.write_text(graph_review.timeline([first, second]), encoding="utf8")
+    page.goto(path.as_uri())
+    assert page.locator("section:visible strong").count() == 3
+    page.locator("input").press("Home")
+    assert page.locator("section:visible h2").inner_text() == "Snapshot 1"
+    assert page.locator("section:visible strong").count() == 0
+    folder = root / "audit"
+    archive_review.case_folder(
+        {
+            "rows": trends.fixture()["rows"][:6],
+            "handoff": {"events": [], "questions": []},
+            "traces": {},
+        },
+        folder,
+    )
+    page.goto((folder / "timeline.html").as_uri())
+    page.locator("#list button").filter(has_text="write").first.click()
+    assert page.locator("#list tr").count() == 2
+    page.locator("#chips button").click()
+    assert page.locator("#list tr").count() == 6
+    page.close()
+
+
 def plan_check(browser, root):
     from sentinel_core import planner
 
@@ -224,6 +355,12 @@ def plan_check(browser, root):
     page = browser.new_page()
     page.set_default_timeout(5000)
     page.goto(file.as_uri())
+    assert page.locator("#map g").count() > 0
+    assert page.locator("#plot circle").count() == 5
+    assert "Credential" in page.locator("#graph").text_content()
+    page.set_viewport_size({"width": 700, "height": 750})
+    page.locator("#map").click(position={"x": 160, "y": 30})
+    page.wait_for_function("document.getElementById('canvas').scrollLeft>0")
     page.locator("#budget").focus()
     page.keyboard.press("Home")
     assert page.locator("#amount").inner_text() == "0"
@@ -255,6 +392,7 @@ if __name__ == "__main__":
         )
         editor_check(browser, Path(tmp))
         trends_check(browser, Path(tmp))
+        history_check(browser, Path(tmp))
         plan_check(browser, Path(tmp))
         dashboard_check(browser, Path(tmp))
         browser.close()

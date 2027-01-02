@@ -112,7 +112,9 @@ def test_bad_cursor_and_leak():
     ) as client:
         with pytest.raises(sdk.ValidationError):
             list(client.events(1))
-    with pytest.warns(ResourceWarning):
-        leaked = sdk.SentinelClient(transport=sdk.MemoryTransport({}))
+    transport = sdk.MemoryTransport({})
+    with pytest.warns(ResourceWarning, match="Unclosed Sentinel transport"):
+        leaked = sdk.SentinelClient(transport=transport)
         del leaked
         gc.collect()
+    assert transport.closed

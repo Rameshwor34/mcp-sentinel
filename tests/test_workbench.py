@@ -80,3 +80,41 @@ def test_lints(tmp_path):
         "unknown variable",
     }
     assert result["cases"][0]["missing"] == ["args.n"]
+
+
+def test_editor_evidence(tmp_path):
+    from sentinel_core.workbench import editor
+
+    path = tmp_path / "fixture.json"
+    data = template()
+    data["cases"].append(
+        dict(data["cases"][0], id="fallback", subject="guest", expect="DENY")
+    )
+    data["rules"][0]["comment"] = "Keep this note"
+    path.write_text(json.dumps(data))
+    result = analyze(path)
+    assert len(result["snapshot"]) == 64
+    assert result["fallback"] == 1 and all(case["parity"] for case in result["cases"])
+    assert result["cases"][0]["trace"][0]["conditions"][0]["passed"] is False
+    assert all(step["ns"] >= 0 for step in result["cases"][0]["trace"])
+    assert (
+        result["outline"]["@staff"][0]["rationale"]
+        == "Review amounts above the local cap"
+    )
+    assert result["includes"] == {"fixture.json": []}
+    assert result["dictionary"]["tainted"] and result["wildcard_matches"][
+        "routine"
+    ] == ["bank::lookup", "bank::transfer"]
+    formatted = tmp_path / "new"
+    assert main(["design", str(path), "--format", str(formatted)]) == 0
+    assert (
+        json.loads(formatted.read_text()) == data
+        and analyze(formatted)["snapshot"] == result["snapshot"]
+    )
+    data["cases"][0]["id"] = "</script><img src=x>"
+    path.write_text(json.dumps(data))
+    assert "</script><img" not in editor(path)
+    data["rules"][0]["effect"] = "IGNORE"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="unknown decision"):
+        analyze(path)

@@ -339,12 +339,18 @@ def analyze(path, *, boolean=(), at=None, offsets=(), subject=None):
     outputs = []
     counts = Counter()
     failures = []
+    ids = set()
     thresholds = []
     prior = None
     for case in data["cases"]:
         ctx = flatten(case)
         key = ctx.pop("id")
+        if not isinstance(key, str) or not key or key in ids:
+            raise ValueError("cases require unique nonempty identifiers")
+        ids.add(key)
         expected = ctx.pop("expect", None)
+        if expected is not None and expected not in DECISIONS:
+            raise ValueError("unknown expected decision")
         result = evaluate(rules, ctx, at)
         compiled = evaluate(rules, ctx, at, compiled=True)
         if compiled["decision"] != result["decision"] or (
@@ -354,6 +360,8 @@ def analyze(path, *, boolean=(), at=None, offsets=(), subject=None):
         counts[result["winner"]] += 1
         result.update(
             id=key,
+            compiled_decision=compiled["decision"],
+            parity=compiled["decision"] == result["decision"],
             origin=origins.get(result["winner"]),
             bookmark=key in data["bookmarks"],
             changed_fields=[]
@@ -418,11 +426,11 @@ def analyze(path, *, boolean=(), at=None, offsets=(), subject=None):
     )
 
 
-def editor(path):
+def editor(path, at=None):
     """Portable draft editor. Keep all user text inside escaped textarea content."""
     from html import escape
 
-    data, _, _ = read(path)
+    data, _, origins = read(path)
     _, info = ruleset(data)
     options = "".join(
         '<option value="' + escape(k, quote=True) + '"></option>'
@@ -438,7 +446,9 @@ def editor(path):
     input,button{font:inherit;padding:.5rem;border-radius:5px;border:none}button{background:#99ebd7;color:#112434;margin:.4rem}</style>
     <h1>Policy draft</h1><p>Use synthetic inputs. Drafts stay in this browser where storage is available.
     Download the file and run sentinel design on it to check decisions.</p>
-    <label>Field <input id="field" list="known"></label><datalist id="known">"""
+    """
+        + scenarios(data, origins, at)
+        + """<h2>Draft JSON</h2><label>Field <input id="field" list="known"></label><datalist id="known">"""
         + options
         + """</datalist>
     <button id="insert">Insert quoted field</button>
@@ -462,4 +472,85 @@ def editor(path):
     by("download").onclick=()=>{const a=document.createElement("a");a.download="policy-draft.json";
     a.href=URL.createObjectURL(new Blob([box.value],{type:"application/json"}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
     </script></html>"""
+    )
+
+
+def scenarios(data, origins, at=None):
+    """Materialize independent case variants using the same evaluator as the CLI."""
+    from html import escape
+
+    rules, _ = ruleset(data)
+    variants = []
+    for case in data["cases"]:
+        ctx = flatten(case)
+        ident = ctx.pop("id")
+        ctx.pop("expect", None)
+
+        def add(title, values):
+            if len(variants) >= 2048:
+                raise ValueError("too many editor scenarios")
+            outcome = evaluate(rules, values, at)
+            winner = outcome["winner"]
+            variants.append(
+                dict(
+                    label=f"{ident} / {title}",
+                    decision=outcome["decision"],
+                    winner=winner,
+                    origin=origins.get(winner),
+                    index=next(
+                        (i for i, r in enumerate(rules) if r["id"] == winner), None
+                    ),
+                    matches=[r["id"] for r in outcome["trace"] if r["matched"]],
+                    missing=outcome["missing"],
+                )
+            )
+
+        add("Original", ctx)
+        options = {}
+        for rule in rules:
+            for field, _, value in rule["when"]:
+                if field == "hour":
+                    continue
+                if kind(value) == "boolean":
+                    options.setdefault(field, set()).update((False, True))
+                elif kind(value) == "number":
+                    options.setdefault(field, set()).update(
+                        (value - 1, value, value + 1)
+                    )
+        for field, choices in options.items():
+            for v in sorted(choices):
+                add(field + " = " + json.dumps(v), ctx | {field: v})
+    if not variants:
+        return ""
+    links = "".join(
+        f'<details id="source-{i}"><summary>{escape(str(rule["id"]))} · {escape(origins[rule["id"]])}</summary><pre>{escape(json.dumps(rule, indent=2))}</pre></details>'
+        for i, rule in enumerate(data["rules"])
+    )
+    return (
+        """<section style="background:#1c384b;border-radius:12px;padding:1rem"><h2>Scenario explorer</h2>
+    <p>These decisions use the original saved rules. Each choice changes one input.
+    Regenerate the editor to evaluate a changed draft.</p>
+    <label>Case and input <select id="scenario" style="max-width:100%;padding:.6rem"></select></label>
+    <p role="status" id="verdict"></p><a style="color:#99ebd7" id="origin">Open winning rule</a>
+    <p id="matches"></p><details id="sources"><summary>Source rules</summary>"""
+        + links
+        + """</details></section>
+    <script>
+    (()=>{
+    const rows="""
+        + json.dumps(variants).replace("<", "\\u003c")
+        + """;
+    const el=id=>document.getElementById(id),select=el("scenario"),link=el("origin");
+    rows.forEach((r,i)=>select.add(new Option(r.label,i)));
+    function show(){
+      const r=rows[select.selectedIndex];
+      el("verdict").textContent=r.decision+" · "+(r.winner||"Fallback");
+      el("matches").textContent="Matching rules in order · "+(r.matches.join(", ")||"none")+" / Missing fields · "+(r.missing.join(", ")||"none");
+      link.hidden=r.index===null;link.href="#source-"+r.index;
+      link.textContent="Open "+r.origin;
+      link.onclick=()=>{el("sources").open=true;el("source-"+r.index).open=true}
+    }
+    select.onchange=show;show();
+    })()
+    </script>"""
     )

@@ -194,7 +194,7 @@ def case_folder(report, folder):
                 filters={},
                 notes="",
                 questions=report["handoff"]["questions"],
-                bookmarks=[r["event_id"] for r in rows if r["bookmarked"]],
+                bookmarks=[r["event_id"] for r in rows if r.get("bookmarked")],
             ),
             indent=2,
         ),
@@ -218,7 +218,7 @@ def case_folder(report, folder):
     function paint(){
       by("list").replaceChildren();by("chips").replaceChildren();
       for(const [k,v] of filters){
-        const b=node(by("chips"),"button",k+" = "+v+" Ã—");b.onclick=()=>{filters.delete(k);paint()}
+        const b=node(by("chips"),"button",k+" = "+v+" [remove]");b.onclick=()=>{filters.delete(k);paint()}
       }
       const selected=rows.filter(row=>[...filters].every(([k,v])=>row[k]===v));
       by("summary").textContent=selected.length+" events. Select a value to filter, or a chip to clear it.";

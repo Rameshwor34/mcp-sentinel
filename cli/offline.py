@@ -104,7 +104,9 @@ def execute(args):
         }
     if args.action == "deliveries":
         if args.example:
-            return delivery_lab.fixture()
+            return delivery_lab.fixture(args.profile or "generic")
+        if args.profile:
+            raise ValueError("use --profile with --example")
         if not args.file:
             raise ValueError("fixture required")
         spec = load(args.file)
@@ -194,7 +196,7 @@ def execute(args):
             subject=args.subject,
         )
         if args.editor:
-            page = workbench.editor(args.file)
+            page = workbench.editor(args.file, at=args.at)
             with args.editor.open("x", encoding="utf8") as stream:
                 stream.write(page)
         if args.format:
@@ -386,6 +388,15 @@ def execute(args):
             args.relation,
             load(args.previous) if args.previous else None,
         )
+        if args.timeline:
+            history = [load(p) for p in args.earlier]
+            if args.previous:
+                history.append(load(args.previous))
+            page = graph_review.timeline([*history, graph], args.relation)
+            with args.timeline.open("x", encoding="utf8") as stream:
+                stream.write(page)
+        elif args.earlier:
+            raise ValueError("earlier snapshots require a timeline")
         if args.graphml:
             graph_review.graphml(graph, args.graphml, args.relation)
         return result
@@ -521,6 +532,8 @@ def run(args):
         if args.reproduce:
             print(console.reproduction(args))
             return 0
+        if args.out and args.out.exists():
+            raise FileExistsError("report already exists")
         if args.progress_log:
             print(f"Starting {args.action}", file=sys.stderr)
         start = time.perf_counter_ns()
@@ -550,7 +563,7 @@ def run(args):
 def register(sub):
     def command(name, help_text):
         parser = sub.add_parser(name, help=help_text, description=help_text)
-        parser.set_defaults(func=run, action=name)
+        parser.set_defaults(func=run, action=name, report_parser=parser)
         console.options(parser)
         parser.add_argument("--out", type=Path, help="create a new JSON report")
         return parser
@@ -561,6 +574,11 @@ def register(sub):
     )
     lab.add_argument("file", type=Path, nargs="?")
     lab.add_argument("--example", action="store_true")
+    lab.add_argument(
+        "--profile",
+        choices=delivery_lab.FORMATS,
+        help="local payload format for --example",
+    )
     lab.add_argument("--loopback", action="store_true")
     lab.add_argument("--previous", type=Path)
     lab.add_argument("--select", action="append", default=[])
@@ -851,4 +869,14 @@ def register(sub):
     graph.add_argument("--target")
     graph.add_argument("--hops", type=int, default=1)
     graph.add_argument("--relation", action="append", default=[])
+    graph.add_argument(
+        "--earlier",
+        action="append",
+        type=Path,
+        default=[],
+        help="earlier JSON snapshot in chronological order",
+    )
+    graph.add_argument(
+        "--timeline", type=Path, help="write a self-contained HTML comparison"
+    )
     graph.add_argument("--graphml", type=Path, help="export selected relationships")

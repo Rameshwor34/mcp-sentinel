@@ -16,8 +16,41 @@ from .enterprise_siem_hitl import sign_webhook_payload
 KEY = b"sentinel-local-fictional-event"
 
 
-def fixture():
+FORMATS = ("generic", "splunk", "datadog", "pagerduty", "slack", "teams")
+
+
+def payload(profile, body, key):
+    from . import enterprise_siem_hitl as formats
+
+    if profile == "generic":
+        return body
+    if profile == "splunk":
+        return formats.format_splunk_hec(dict(body, ts=1767225600), index="fictional")
+    if profile == "datadog":
+        return [formats.format_datadog_log(body, env="fictional")]
+    tool = str(body.get("operation", "example"))
+    if profile == "pagerduty":
+        return formats.format_pagerduty_event(
+            "fictional", tool + " / " + str(body.get("outcome", "unknown"))
+        )
+    if profile == "slack":
+        return formats.build_slack_approval_card(key, tool, "demo", "[masked]", 0.5)
+    if profile == "teams":
+        return formats.build_teams_adaptive_card(key, tool, "demo", 0.5)
+    raise ValueError("unknown connector template")
+
+
+def shape(value):
+    if isinstance(value, dict):
+        return {k: shape(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [shape(v) for v in value]
+    return type(value).__name__
+
+
+def fixture(profile="generic"):
     return dict(
+        profile=profile,
         events=[
             dict(id="a", tool="lookup", decision="ALLOW"),
             dict(id="b", tool="write", decision="DENY"),
@@ -67,8 +100,8 @@ def plan(spec):
         absent = sorted(set(spec.get("required", [])) - body.keys())
         if absent:
             missing[key] = absent
-        outbox[key] = body
-        contracts[key] = {k: type(v).__name__ for k, v in body.items()}
+        outbox[key] = payload(spec.get("profile", "generic"), body, key)
+        contracts[key] = shape(outbox[key])
     keys = list(outbox)
     return dict(
         outbox=outbox,

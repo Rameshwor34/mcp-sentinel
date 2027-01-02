@@ -9,6 +9,9 @@ from sentinel_core.export_mask import clean, chunks, EXAMPLE
 def test_clean(style):
     data, report = clean(EXAMPLE, dict(style=style, budget=1))
     assert data["contact"] == data["repeat"]
+    assert report["legend"]["EMAIL"] == "email"
+    if style == "fixed":
+        assert data["contact"] == data["headers"]["Cookie"] == "[REDACTED:VALUE]"
     assert data["url"] == "https://example.invalid/docs"
     assert "demo" not in data["file"]
     assert "fictional" not in json.dumps(data)
@@ -57,7 +60,10 @@ def test_preflight(tmp_path, capsys):
         "url": "http://example.invalid/path",
     }
     assert main(args) == 2
+    capsys.readouterr()
     assert main(["mask", "--demo"]) == 0
+    demo = json.loads(capsys.readouterr().out)
+    assert demo["original"] == EXAMPLE and demo["preview"] == clean(EXAMPLE)[0]
     assert main(["mask", "--demo", str(source)]) == 2
 
 

@@ -122,3 +122,15 @@ def test_report_history_and_portable_baseline(tmp_path):
     assert [r["revision"] for r in third["feedback_ledger"]] == [1, 2]
     data["rows"][-1]["ts"] = "2026-01-12T00:00:00Z"
     assert any(row["change"] == -23 for row in report(data)["drift"])
+
+
+def test_calendar_metrics():
+    data = fixture()
+    summary = report(data)
+    assert summary["reset_preview"] == sorted(summary["baseline"])
+    assert summary["dictionary"]["last_48_hours"].startswith("calls per hour")
+    assert len(summary["last_48_hours"]) == 48 and len(summary["days"]) > 2
+    assert summary["cardinality"][0] == ("trace_id", 24)
+    assert summary["weekday_counts"][0] == [24]
+    assert all(v["mad_ms"] >= 0 for v in summary["profiles"].values())
+    assert summary["alerts"][0]["observed"] > summary["alerts"][0]["upper"]

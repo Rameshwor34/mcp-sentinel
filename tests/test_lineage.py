@@ -20,6 +20,10 @@ def test_lineage(tmp_path):
     assert "private-canary" not in report.read_text()
     assert "private" not in proof.read_text()
     assert result["events"][2]["origins"] == {"private": ["one"], "internal": ["two"]}
+    assert result["dictionary"] == obj["dictionary"]
+    assert result["events"][0]["field"] == "/email"
+    assert result["events"][2]["note"] == "Combine name and address"
+    assert result["events"][3]["release"] == {"private": "Only a count remains"}
     assert result["events"][2]["bookmarked"]
     assert result["events"][0]["fan_out"] == 1
     assert result["events"][3]["origins"] == {"internal": ["two"]}

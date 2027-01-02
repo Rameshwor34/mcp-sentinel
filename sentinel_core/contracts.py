@@ -187,6 +187,13 @@ def declarations(spec):
     return "\n".join(lines) + "\n"
 
 
+EVENT_PAGES = [
+    {"events": [], "next_before": None},
+    {"events": [{"seq": 2}], "next_before": 2},
+    {"events": [{"seq": 1}]},
+]
+
+
 def explorer(spec):
     summary = summarize(spec)
     blocks = [
@@ -199,6 +206,17 @@ def explorer(spec):
         + summary["digest"][:12]
         + "</p>",
     ]
+    blocks.append(
+        "<h2>Errors and readiness</h2><p>A 400 response from /api/events includes an error string. Check limit and before. A 503 response from /readyz indicates an unavailable service. Check ready, audit_chain_valid and events when present. A failed check can return an error string instead.</p>"
+    )
+    blocks.append(
+        "<h2>Event pagination</h2><p>Empty, intermediate and final pages. Pass next_before as before on the next request. Stop when the cursor is absent or null.</p>"
+    )
+    blocks.append(
+        "<pre>"
+        + escape(json.dumps(EVENT_PAGES, indent=2))
+        + "</pre><h2>Operations</h2>"
+    )
     for key, op in operations(spec):
         blocks.append(
             "<details><summary><code>"

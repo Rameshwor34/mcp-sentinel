@@ -92,3 +92,29 @@ def test_sdk_examples():
         assert client.enterprise_status()["compliance_frameworks"] == 15
         assert client.ciso_kpi()["total_calls"] == 0
         assert client.compliance_crosswalk()["frameworks_covered"] == 15
+
+
+def test_status_and_pages():
+    for _, op in contracts.operations(SPEC):
+        for response in op["responses"].values():
+            assert all("example" in item for item in response["content"].values())
+    previous = copy.deepcopy(SPEC)
+    previous["paths"]["/healthz"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["example"]["status"] = "longer"
+    data = contracts.inspect(SPEC, previous)
+    assert any(n < 0 for n in data["changes"]["byte_delta"].values())
+    assert data["version"] == SPEC["info"]["version"] and len(data["digest"]) == 64
+    page = contracts.explorer(SPEC)
+    assert "400 response" in page and "503 response" in page
+    empty, mid, last = contracts.EVENT_PAGES
+    with sdk.SentinelClient(
+        transport=sdk.MemoryTransport({"/api/events?limit=1": empty})
+    ) as client:
+        assert list(client.events(1)) == []
+    with sdk.SentinelClient(
+        transport=sdk.MemoryTransport(
+            {"/api/events?limit=1": mid, "/api/events?limit=1&before=2": last}
+        )
+    ) as client:
+        assert [row["seq"] for row in client.events(1)] == [2, 1]

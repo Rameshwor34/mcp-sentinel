@@ -74,3 +74,23 @@ def test_sampling_and_filters():
     assert rs.study(rows, config)["expected"] == result["expected"]
     with pytest.raises(ValueError):
         rs.study(rows, dict(config, sample=2))
+
+
+def test_cohort_evidence():
+    settings = rs.example()
+    settings["from"] = "2026-01-02T00:00:00Z"
+    settings["tools"] = ["write_file"]
+    result = rs.study([], settings)
+    assert result["excluded"]["time filter"] == 1
+    assert result["ranking"] == ["standard", "strict"]
+    assert (
+        result["settings"]["tools"] == ["write_file"]
+        and result["from_time"] == result["until_time"]
+    )
+    strict = result["results"]["strict"]
+    assert strict["narratives"][0].startswith("write_file changed from ALLOW to DENY")
+    assert len(strict["intervals"]) == 1
+    del settings["from"]
+    assert rs.study([], settings)["excluded"]["tool filter"] == 1
+    del settings["tools"]
+    assert len(rs.study([], settings)["results"]["strict"]["intervals"]) == 2

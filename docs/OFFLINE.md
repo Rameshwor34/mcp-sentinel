@@ -364,3 +364,11 @@ applies to both upstream and host pipes. A blocked host can prevent delivery of
 the final reply. Inspect the lifecycle log for the side, exit reason, unfinished
 IDs, child pipe status and host writer status. The optional restart window
 (`restart_window_ms`, default 50) applies only before opening intake.
+
+### Additional offline views
+
+- Run `sentinel explore current.json --earlier first.json --previous recent.json --timeline changes.html` to browse changes from left to right. Each snapshot compares with its predecessor. Text graph edges carry fixture line numbers.
+- The policy editor includes a scenario selector. The saved policy is evaluated in Python for the original examples and single-field variants at boolean and numeric boundaries. The winner links to its source definition. Download edited JSON and regenerate the editor to update these results.
+- Approval receipts include elapsed review time, deferred time and active time. Deferred time covers pauses and clarification requests until a resume or refresh.
+- Run `sentinel deliveries --example --profile slack --out demo.json` for a fictional card. Other templates include teams, splunk, datadog, pagerduty and generic. `sentinel deliveries demo.json --loopback` uses a private listener and a local test envelope. This checks the bundled formatters and retry flow. External services are never contacted.
+- Select **Save offline report** in the execution inspector to produce a script-free HTML table of visible columns and selected rows. Exported identifiers can be sensitive.

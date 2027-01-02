@@ -145,6 +145,7 @@ function breakdown(){
  bar.replaceChildren();list.replaceChildren();
  const totals={ALLOW:0,DENY:0,REQUIRE_HITL:0,OTHER:0};
  for(const r of filtered)totals[Object.hasOwn(totals,r.decision)?r.decision:"OTHER"]++;
+ by("distributionSummary").textContent=n?count(totals.ALLOW)+" allowed, "+count(totals.DENY)+" denied, "+count(totals.REQUIRE_HITL)+" for review and "+count(totals.OTHER)+" other.":"No events in this selection.";
  const names={ALLOW:"Allowed",DENY:"Denied",REQUIRE_HITL:"Review required",OTHER:"Other"};
  for(const [key,num] of Object.entries(totals)){
   if(key==="OTHER"&&!num)continue;
@@ -335,9 +336,18 @@ by("auditView").onclick=()=>{
    const fg=luminance(vars.getPropertyValue("--"+k));return k+" "+((Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05)).toFixed(2)+":1"
  });
  const small=[...document.querySelectorAll("button,summary,select,input")].filter(el=>el.offsetWidth&&(el.offsetWidth<24||el.offsetHeight<24));
+ const targets=[...document.querySelectorAll("button,summary,select,input")].filter(el=>el.offsetWidth).map(el=>el.getBoundingClientRect()).sort((a,b)=>a.top-b.top);
+ let crowded=0;
+ for(let i=0;i<targets.length;i++){
+   const a=targets[i];
+   for(let j=i+1;j<targets.length&&targets[j].top<a.bottom+8;j++){
+     const b=targets[j];
+     if(b.left<a.right+8&&a.left<b.right+8)crowded++;
+   }
+ }
  const missing=[...panels,"palette","settings","reset","print","compare","applyFilter","undoFilter","exportEvents","saveHtml","inspectSelection","help","auditView","live"].filter(k=>!labels[k]);
  by("checks").textContent="Contrast on panel background · "+contrasts.join(" / ")+". Targets under 24 px: "+small.length+
-   ". Missing labels: "+(missing.join(", ")||"none")
+   ". Pairs less than 8 px apart: "+crowded+". Missing labels: "+(missing.join(", ")||"none")
 };
 async function update(panel,fn){
  try{

@@ -55,3 +55,33 @@ def test_outbox(tmp_path):
     assert result["order_matches"] and result["dead_letters"] == {"500": ["a"]}
     assert [r["id"] for r in json.loads(queue.read_text())["events"]] == ["a"]
     assert main(["deliveries", str(queue), "--select", "a"]) == 0
+
+
+def test_templates(tmp_path):
+    for key in ("generic", "datadog", "splunk", "slack", "teams", "pagerduty"):
+        source = tmp_path / key
+        assert (
+            main(["deliveries", "--example", "--profile", key, "--out", str(source)])
+            == 0
+        )
+        spec = json.loads(source.read_text())
+        spec["period_ms"] = 5
+        data = exercise(spec, select=["b"])
+        assert data["attempt_budget"] == 2
+        assert data["selected"] == ["b"] and data["routes"] == [
+            "outbox -> local-audit",
+            "outbox -> local-alerts",
+        ]
+        payload = data["outbox"]["a"]
+        if key == "datadog":
+            assert json.loads(payload[0]["message"])["operation"] == "lookup"
+        if key == "splunk":
+            assert payload["event"]["event_id"] == "a"
+        if key == "pagerduty":
+            assert payload["routing_key"] == "fictional"
+        if key == "teams":
+            assert payload["type"] == "AdaptiveCard"
+        if key == "slack":
+            assert payload["blocks"][0]["type"] == "header"
+        if key == "generic":
+            assert payload["outcome"] == "ALLOW"

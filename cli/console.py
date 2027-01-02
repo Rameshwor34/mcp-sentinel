@@ -103,7 +103,23 @@ def manual(args, commands):
         if not selection.isdigit() or not 1 <= int(selection) <= len(keys):
             return 2
         key = keys[int(selection) - 1]
-        print("sentinel " + key + " " + EXAMPLES[key])
+        options = commands[key]._option_string_actions
+        styles = [("standard", "")]
+        for option in ("--table", "--quiet", "--timing", "--plain", "--json"):
+            if option in options and option not in EXAMPLES[key].split():
+                styles.append((option[2:], " " + option))
+        if len(styles) > 1:
+            for i, (name, _) in enumerate(styles, 1):
+                print(f"{i:2}  {name}")
+            choice = input("Choose an output style [1]: ").strip() or "1"
+            if not choice.isdigit() or not 1 <= int(choice) <= len(styles):
+                return 2
+        else:
+            choice = "1"
+        print(
+            ("sentinel " + key + " " + EXAMPLES[key]).rstrip()
+            + styles[int(choice) - 1][1]
+        )
         return 0
     if args.exits:
         print(
@@ -207,29 +223,37 @@ def resolve(args):
 
 def reproduction(args):
     words = ["sentinel", args.action]
-    for key, value in vars(args).items():
+    for action in args.report_parser._actions:
+        key = action.dest
         if key in DEFAULTS or key in (
-            "action",
-            "command",
-            "func",
+            "help",
             "reproduce",
             "origins",
             "profile_file",
             "profile_name",
         ):
             continue
-        if value is True:
-            words.append("--" + key.replace("_", "-"))
-        elif value is not None and value is not False and value != []:
-            if key in ("file", "files", "settings", "db", "config"):
-                words.append("<" + key + ">")
-            elif not isinstance(value, (int, float)):
-                words.extend(["--" + key.replace("_", "-"), "<value>"])
+        value = getattr(args, key, None)
+        if value is None or value == action.default or value == []:
+            continue
+        option = action.option_strings[:1]
+        values = value if isinstance(action, argparse._AppendAction) else [value]
+        for item in values:
+            words.extend(option)
+            if action.nargs == 0:
+                continue
+            for part in item if isinstance(item, list) else [item]:
+                if type(part) in (float, int) or (
+                    action.choices and part in action.choices
+                ):
+                    words.append(str(part))
+                else:
+                    words.append("REPLACE_" + key.upper())
     for k in DEFAULTS:
         if getattr(args, k) is True:
             words.append("--" + k.replace("_", "-"))
     if args.fields:
-        words.append("--fields <columns>")
+        words.append("--fields REPLACE_COLUMNS")
     if args.width:
         words.extend(["--width", str(args.width)])
     return " ".join(words)

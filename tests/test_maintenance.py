@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import sqlite3
@@ -50,12 +51,15 @@ def test_concurrent_ledger_and_backups(tmp_path, capsys):
     append(44)
     second = health(path, log=log, checkpoint=True)
     assert len(second["history"]) == 2
+    assert second["history"][0]["verification"]["valid"]
+    assert second["current"]["reader_ms"] >= 0
     assert second["current"]["checkpoint"]["pending"] >= 0
     assert "projection" in second
     dest = tmp_path / "archive"
     result = snapshots(path, dest, 2, 0.01)
     assert len(set(result["created"])) == len(result["catalog"]) == 2
     for row in result["catalog"]:
+        assert row["modified_ns"] > 0 and row["bytes"] > 0
         assert health(dest / row["name"], verify=True)["current"]["verification"][
             "valid"
         ]
@@ -64,6 +68,7 @@ def test_concurrent_ledger_and_backups(tmp_path, capsys):
     folder = tmp_path / "case"
     assert main(["investigate", str(path), "--folder", str(folder)]) == 0
     assert "trace_id" in (folder / "timeline.html").read_text(encoding="utf8")
+    assert json.loads((folder / "evidence.json").read_text())["range"] == [1, 41]
     assert "bookmarks" in (folder / "case.json").read_text()
     assert main(["investigate", str(path), "--folder", str(folder)]) == 2
 
