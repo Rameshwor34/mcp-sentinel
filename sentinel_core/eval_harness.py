@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import math
 import tempfile
+from collections import Counter, defaultdict
+from time import perf_counter_ns
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -59,9 +61,51 @@ def _score_counts(tp: int, fp: int, tn: int, fn: int) -> Dict[str, Any]:
     }
 
 
-def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False) -> Dict[str, Any]:
+def category_scores(details):
+    groups = defaultdict(Counter)
+    for row in details:
+        expected, actual = row["expected_block"], row["actual_blocked"]
+        key = ("t" if expected == actual else "f") + ("p" if actual else "n")
+        groups[row["category"]][key] += 1
+    return {name: {"expected_block": c["tp"] + c["fn"], "expected_allow": c["tn"] + c["fp"],
+                   "metrics": _score_counts(c["tp"], c["fp"], c["tn"], c["fn"])}
+            for name, c in sorted(groups.items())}
+
+
+def compare_runs(reports):
+    if len(reports) < 2:
+        raise ValueError("provide at least two reports")
+    timeline = defaultdict(list)
+    elapsed = Counter()
+    changes = []
+    previous = {}
+    for i, report in enumerate(reports):
+        current = {}
+        for case in report["details"]:
+            key = case["id"]
+            if key in current:
+                raise ValueError("duplicate case identifier")
+            current[key] = case["actual_blocked"]
+            timeline[key].append(current[key])
+            elapsed[key] += case.get("elapsed_ns", 0)
+        if i:
+            changes.append({"added": sorted(current.keys() - previous.keys()),
+                            "removed": sorted(previous.keys() - current.keys()),
+                            "flipped": sorted(k for k in current.keys() & previous.keys()
+                                              if current[k] != previous[k])})
+        previous = current
+    return {"changes": changes, "inconsistent": sorted(k for k,v in timeline.items() if len(set(v))>1),
+            "total_elapsed_ns": elapsed.most_common()}
+
+
+def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False, *,
+                         shard: tuple[int,int] = (1,1), profile: bool = False) -> Dict[str, Any]:
     """Run all labeled attack & benign MCP test cases and compute empirical metrics."""
     cases = load_suite(suite_path)
+    part, count = shard
+    if not 1 <= part <= count <= len(cases):
+        raise ValueError("expected 1 <= shard number <= shard count <= suite size")
+    cases = cases[part-1::count]
     tp = fp = tn = fn = 0
     # Baselines: static-only sees only `manifest_scan`
     st_tp = st_fp = st_tn = st_fn = 0
@@ -74,6 +118,7 @@ def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False) -> D
         policy = PolicyEngine(PolicyConfig(max_order_usd=50_000.0))
 
         for case in cases:
+            started = perf_counter_ns() if profile else 0
             cid = case["id"]
             kind = case["kind"]
             expected_block = bool(case["expected_block"])
@@ -172,7 +217,12 @@ def run_evaluation_suite(suite_path: Path, compare_baselines: bool = False) -> D
                 }
             )
 
+            if profile:
+                details[-1]["elapsed_ns"] = perf_counter_ns() - started
+
     out: Dict[str, Any] = {
+        "categories": category_scores(details),
+        "shard": [part, count],
         "suite": str(suite_path.name),
         "total_cases": len(cases),
         "attacks": tp + fn,

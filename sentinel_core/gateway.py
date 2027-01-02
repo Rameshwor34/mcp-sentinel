@@ -475,4 +475,5 @@ def run_stdio_proxy(server_id: str, upstream_cmd: List[str], agent_id: str = "cl
         if proc.stdin:
             proc.stdin.close()
         proc.wait(timeout=5)
+        reader.join(timeout=2)
     return proc.returncode or 0

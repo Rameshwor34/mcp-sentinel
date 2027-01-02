@@ -1,0 +1,17 @@
+{
+  "overview":"Command Center",
+  "graph":"Sentinel Graph",
+  "intel":"MCP Intelligence",
+  "inspector":"Execution Inspector",
+  "eval":"RedTeam Eval",
+  "gov":"Governance",
+  "palette":"Find a view",
+  "settings":"View options",
+  "reset":"Reset view",
+  "print":"Print",
+  "compare":"Compare sessions",
+  "applyFilter":"Apply",
+  "undoFilter":"Previous filter",
+  "exportEvents":"Save snapshot",
+  "live":"Return to live"
+}

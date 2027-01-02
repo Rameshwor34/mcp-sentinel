@@ -106,6 +106,8 @@ class AuditLedger:
 
     def append(self, event: SecurityEvent) -> SecurityEvent:
         with self._connect() as conn:
+            # Serialize head selection and insertion across gateway processes.
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT event_hash FROM security_events ORDER BY seq DESC LIMIT 1"
             ).fetchone()
@@ -144,11 +146,12 @@ class AuditLedger:
             )
         return event
 
-    def list_events(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_events(self, limit: int = 100, *, before: int | None = None) -> List[Dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM security_events ORDER BY seq DESC LIMIT ?", (limit,)
-            ).fetchall()
+            where = " WHERE seq < ?" if before is not None else ""
+            params = (before, limit) if before is not None else (limit,)
+            rows = conn.execute("SELECT * FROM security_events" + where +
+                                " ORDER BY seq DESC LIMIT ?", params).fetchall()
         results: List[Dict[str, Any]] = []
         for r in rows:
             results.append(
@@ -176,12 +179,19 @@ class AuditLedger:
             )
         return results
 
-    def verify_chain(self) -> AuditVerification:
+    def verify_chain(self, progress=None) -> AuditVerification:
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM security_events ORDER BY seq ASC").fetchall()
+            conn.execute("BEGIN")
+            return self.verify_connection(conn, progress)
 
+    @staticmethod
+    def verify_connection(conn, progress=None) -> AuditVerification:
+        total = conn.execute("SELECT COUNT(*) FROM security_events").fetchone()[0]
+        rows = conn.execute("SELECT * FROM security_events ORDER BY seq ASC")
         expected_prev = GENESIS_HASH
         for idx, r in enumerate(rows):
+            if progress and (idx % 1000 == 0 or idx+1 == total):
+                progress(idx+1, total)
             payload = {
                 "event_id": r["event_id"],
                 "trace_id": r["trace_id"],
@@ -203,7 +213,7 @@ class AuditLedger:
             if r["prev_hash"] != expected_prev:
                 return AuditVerification(
                     valid=False,
-                    total_events=len(rows),
+                    total_events=total,
                     broken_at_index=idx,
                     expected_hash=expected_prev,
                     actual_hash=r["prev_hash"],
@@ -213,7 +223,7 @@ class AuditLedger:
             if recomputed != r["event_hash"]:
                 return AuditVerification(
                     valid=False,
-                    total_events=len(rows),
+                    total_events=total,
                     broken_at_index=idx,
                     expected_hash=recomputed,
                     actual_hash=r["event_hash"],
@@ -223,6 +233,6 @@ class AuditLedger:
 
         return AuditVerification(
             valid=True,
-            total_events=len(rows),
-            message=f"Hash chain intact across {len(rows)} event(s).",
+            total_events=total,
+            message=f"Hash chain intact across {total} event(s).",
         )

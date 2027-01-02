@@ -409,11 +409,13 @@ class SignedWebhookDispatcher:
         max_retries: int = 3,
         base_backoff_sec: float = 0.05,
         timeout: float = 5.0,
+        transport=None,
     ) -> None:
         self.signing_secret = signing_secret
         self.dlq = dlq or WebhookDeadLetterQueue()
         self.max_retries = max_retries
         self.base_backoff_sec = base_backoff_sec
+        self.transport = transport
         self.timeout = timeout
 
     def dispatch(self, url: str, payload: Dict[str, Any]) -> Tuple[bool, int]:
@@ -428,7 +430,7 @@ class SignedWebhookDispatcher:
         attempts = 0
         for attempt in range(self.max_retries):
             attempts = attempt + 1
-            res = _http_request(url, method="POST", headers=headers, data=raw, timeout=self.timeout)
+            res = (self.transport or _http_request)(url, method="POST", headers=headers, data=raw, timeout=self.timeout)
             if res.ok and 200 <= res.status < 300:
                 return True, attempts
             last_err = res.error or f"http_{res.status}"

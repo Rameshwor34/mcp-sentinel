@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from cli import console
 import json
 import sys
 from pathlib import Path
@@ -29,19 +30,34 @@ from sentinel_core.policy import PolicyConfig, PolicyEngine
 from sentinel_core.policy_compiler import compile_rbco_to_rego
 from sentinel_core.replay import replay_events_under_policy
 from sentinel_core.scanner import scan_local_clients
-from sentinel_core.server import run_server
+from sentinel_core.server import DEFAULT_SUITE, run_server
 from sentinel_core.supply_chain import generate_sbom
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
     cfg = Path(args.config) if args.config else None
-    result = scan_local_clients(explicit_config=cfg)
+    if args.config == "-":
+        import tempfile
+        from sentinel_core.export_mask import clean
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"stdin.json"
+            source.write_text(sys.stdin.read(),encoding="utf8")
+            result=scan_local_clients(explicit_config=source)
+            result["configs_scanned"]=["stdin"]
+            for server in result["servers"]:
+                server["config_path"]="stdin"
+                server["args"]=["[masked]"]*len(server.get("args",[]))
+                server["env"]={k:"[masked]" for k in server.get("env",{})}
+            for f in result["findings"]:
+                f["evidence"]="[masked]"
+                f["asset"]=f["asset"].replace(str(source),"stdin")
+            result=clean(result)[0]
+    else:
+        result = scan_local_clients(explicit_config=cfg)
     if args.json:
         print(json.dumps(result, indent=2))
-        return 0
+        return int(bool(args.fail_on_high and (result["summary"]["critical"] or result["summary"]["high"])))
 
     s = result["summary"]
     print("=== MCP Sentinel Scan ===")
@@ -79,6 +95,22 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     upstream = list(args.upstream)
     if upstream and upstream[0] == "--":
         upstream = upstream[1:]
+    if args.preflight or args.lifecycle:
+        from sentinel_core import supervisor
+        if args.preflight:
+            check = supervisor.preflight(upstream)
+            print(json.dumps(check, indent=2))
+            return 0 if check["executable"] and check["cwd"] else 2
+        try:
+            settings = json.loads(args.supervision.read_text(encoding="utf-8-sig")) if args.supervision else {}
+            with args.lifecycle.open("x", encoding="utf8") as report:
+                return supervisor.run(args.server_id,args.agent_id,upstream,settings,report,args.control)
+        except (OSError,TypeError,ValueError,AttributeError) as err:
+            print(f"Cannot supervise gateway ({type(err).__name__})",file=sys.stderr)
+            return 2
+    if args.control or args.supervision:
+        print("Specify --lifecycle for supervised mode",file=sys.stderr)
+        return 2
     return run_stdio_proxy(
         server_id=args.server_id,
         upstream_cmd=upstream,
@@ -115,7 +147,19 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 def _cmd_eval(args: argparse.Namespace) -> int:
     suite_path = Path(args.suite) if args.suite else DEFAULT_SUITE
-    res = run_evaluation_suite(suite_path, compare_baselines=args.compare_baselines)
+    try:
+        res = run_evaluation_suite(suite_path, compare_baselines=args.compare_baselines,
+                                   shard=tuple(args.shard), profile=args.profile)
+    except (ValueError, OSError) as exc:
+        print(f"Evaluation failed: {exc}", file=sys.stderr)
+        return 2
+    if args.report:
+        try:
+            with Path(args.report).open("x", encoding="utf8") as stream:
+                json.dump(res, stream, indent=2)
+        except OSError as exc:
+            print(f"Cannot create report: {exc}", file=sys.stderr)
+            return 2
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -363,6 +407,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_proxy = sub.add_parser("proxy", help="Run stdio JSON-RPC security gateway around an MCP server")
     sp_proxy.add_argument("--server-id", required=True, help="Logical ID for this MCP server")
+    sp_proxy.add_argument("--wrapper-version", choices=["1"], help=argparse.SUPPRESS)
+    sp_proxy.add_argument("--preflight",action="store_true",help="check launcher without executing it")
+    sp_proxy.add_argument("--lifecycle",type=Path,help="use supervised mode and write a new JSONL lifecycle report")
+    sp_proxy.add_argument("--supervision",type=Path,help="supervisor settings JSON")
+    sp_proxy.add_argument("--control",type=Path,help="local pause, bookmark and drain control JSON")
     sp_proxy.add_argument("--agent-id", default="claude-host", help="Agent identity tag")
     sp_proxy.add_argument("upstream", nargs=argparse.REMAINDER, help="Upstream command after '--'")
     sp_proxy.set_defaults(func=_cmd_proxy)
@@ -384,6 +433,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_eval = sub.add_parser("eval", help="Run reproducible RedTeam adversarial benchmark suite")
     sp_eval.add_argument("--suite", help="Path to JSON evaluation suite")
+    sp_eval.add_argument("--report", help="save JSON to a new file")
+    sp_eval.add_argument("--shard", nargs=2, type=int, default=(1,1), metavar=("PART","COUNT"))
+    sp_eval.add_argument("--profile", action="store_true", help="include timings in JSON")
     sp_eval.add_argument("--json", action="store_true")
     sp_eval.add_argument("--compare-baselines", action="store_true")
     sp_eval.add_argument("--fail-under-f1", type=float, default=None)
@@ -489,13 +541,28 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--port", type=int, default=8420)
     sp_ui.set_defaults(func=_cmd_ui)
 
+    from cli.offline import register
+    register(sub)
+    from cli.migrate import register as register_migration
+    register_migration(sub)
+    console.register(sub)
+
     return p
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
+    argv=sys.argv[1:] if argv is None else argv
+    console.suggest(parser,argv)
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    if getattr(args,"out",None) and (Path(args.out).exists() or Path(args.out).is_symlink()):
+        print("Output exists. Choose a new report path.",file=sys.stderr)
+        return 2
+    try:
+        return int(args.func(args))
+    except KeyboardInterrupt:
+        print(f"Interrupted {args.command}. Check completed reports and any checkpoint or pending journal.",file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

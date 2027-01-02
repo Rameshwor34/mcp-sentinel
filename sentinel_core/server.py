@@ -7,7 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 from .audit import AuditLedger
 from .enterprise_audit_compliance import COMPLIANCE_FRAMEWORK_CATALOG, generate_compliance_crosswalk
@@ -27,8 +27,15 @@ from .pinning import ManifestPinStore
 from .scanner import scan_local_clients
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEB_INDEX = REPO_ROOT / "web" / "index.html"
-DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
+ASSETS = Path(__file__).resolve().parent
+if (ASSETS / "suites").is_dir():
+    WEB_INDEX = ASSETS / "web" / "index.html"
+    DEFAULT_SUITE = ASSETS / "suites" / "mcp_attacks_v2.json"
+    OPENAPI_SPEC = ASSETS / "spec" / "openapi.json"
+else:
+    WEB_INDEX = REPO_ROOT / "web" / "index.html"
+    DEFAULT_SUITE = REPO_ROOT / "eval" / "suites" / "mcp_attacks_v2.json"
+    OPENAPI_SPEC = REPO_ROOT / "docs" / "openapi.json"
 
 
 class SentinelAPIHandler(BaseHTTPRequestHandler):
@@ -48,6 +55,22 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if path == "/favicon.ico":
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.end_headers()
+            return
+
+        assets = {"/dashboard.js":"text/javascript","/workspace.js":"text/javascript",
+                  "/workspace.css":"text/css","/labels.json":"application/json"}
+        if path in assets:
+            body = WEB_INDEX.with_name(path[1:]).read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", assets[path]+"; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self._apply_security_headers()
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if path == "/" or path == "/index.html":
             html = WEB_INDEX.read_bytes()
@@ -96,12 +119,13 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             events = AuditLedger().list_events(limit=5000)
             drifts = len(ManifestPinStore().list_drifts(limit=500))
             blocked = sum(1 for e in events if e.get("decision") in ("DENY", "REQUIRE_HITL"))
-            dlp_hits = sum(1 for e in events if e.get("dlp_redacted") or "dlp" in str(e.get("reason", "")).lower())
-            self._send_json(build_ciso_kpi_summary(len(events), blocked, dlp_hits, drifts, avg_latency_ms=0.0))
+            dlp_hits = sum(e["redacted_count"] for e in events)
+            mean = sum(e["gateway_latency_ms"] for e in events) / max(1,len(events))
+            self._send_json(build_ciso_kpi_summary(len(events), blocked, dlp_hits, drifts, avg_latency_ms=mean))
             return
 
         if path == "/openapi.json":
-            spec_path = REPO_ROOT / "docs" / "openapi.json"
+            spec_path = OPENAPI_SPEC
             if spec_path.exists():
                 self._send_json(json.loads(spec_path.read_text(encoding="utf-8")))
             else:
@@ -120,8 +144,18 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/events":
-            ledger = AuditLedger()
-            self._send_json({"events": ledger.list_events(limit=100)})
+            try:
+                query = parse_qs(urlparse(self.path).query, keep_blank_values=True, max_num_fields=10)
+                limit = int(query.get("limit", ["100"])[0])
+                before = int(query["before"][0]) if "before" in query else None
+                if not 1 <= limit <= 500 or (before is not None and not 1 <= before < 2**63):
+                    raise ValueError
+            except ValueError:
+                self._send_json({"error":"invalid_page"}, status=400)
+                return
+            events = AuditLedger().list_events(limit=limit+1,before=before)
+            self._send_json({"events":events[:limit],
+                             "next_before":events[limit-1]["seq"] if len(events)>limit else None})
             return
 
         if path == "/api/audit/verify":

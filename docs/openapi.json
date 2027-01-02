@@ -3,26 +3,679 @@
   "info": {
     "title": "MCP Sentinel Enterprise Control Plane API",
     "version": "0.1.0",
-    "license": { "name": "Apache-2.0" }
+    "license": {
+      "name": "Apache-2.0"
+    },
+    "description": "Local control plane. Examples illustrate selected response fields. Additional fields may be present."
   },
-  "servers": [{ "url": "http://127.0.0.1:8420" }],
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8420"
+    }
+  ],
   "paths": {
-    "/healthz": { "get": { "summary": "Kubernetes liveness probe", "responses": { "200": { "description": "Healthy" } } } },
-    "/readyz": { "get": { "summary": "Kubernetes readiness probe (verifies audit chain)", "responses": { "200": { "description": "Ready" }, "503": { "description": "Not ready" } } } },
-    "/metrics": { "get": { "summary": "Prometheus v0.0.4 metrics scrape endpoint", "responses": { "200": { "description": "Metrics text" } } } },
-    "/api/overview": { "get": { "summary": "Live dashboard summary", "responses": { "200": { "description": "Overview JSON" } } } },
-    "/api/scan": { "get": { "summary": "Discover and scan local MCP client configs", "responses": { "200": { "description": "Scan report" } } } },
-    "/api/events": { "get": { "summary": "Recent hash-chained audit events", "responses": { "200": { "description": "Events list" } } } },
-    "/api/audit/verify": { "get": { "summary": "Verify SHA-256 audit hash-chain integrity", "responses": { "200": { "description": "Verification result" } } } },
-    "/api/pins": { "get": { "summary": "List pinned SHA-256 tool manifests and drifts", "responses": { "200": { "description": "Pins & drifts" } } } },
-    "/api/graph": { "get": { "summary": "Sentinel Graph attack paths & RBCO cut", "responses": { "200": { "description": "Graph JSON" } } } },
-    "/api/eval": { "get": { "summary": "RedTeam adversarial benchmark report", "responses": { "200": { "description": "Eval metrics" } } } },
-    "/api/governance/report": { "get": { "summary": "Governance evidence bundle", "responses": { "200": { "description": "Evidence report" } } } },
-    "/api/approvals": { "get": { "summary": "HITL approval queue", "responses": { "200": { "description": "Approvals list" } } } },
-    "/api/enterprise/status": { "get": { "summary": "Enterprise subsystem health, SLAs & feature flags", "responses": { "200": { "description": "Enterprise status" } } } },
-    "/api/compliance/crosswalk": { "get": { "summary": "Cross-framework compliance control crosswalk (15 frameworks)", "responses": { "200": { "description": "Compliance crosswalk" } } } },
-    "/api/ciso/kpi": { "get": { "summary": "Executive CISO risk KPI summary", "responses": { "200": { "description": "KPI JSON" } } } },
-    "/api/support-bundle": { "get": { "summary": "Redacted diagnostic support bundle", "responses": { "200": { "description": "Support bundle" } } } },
-    "/openapi.json": { "get": { "summary": "OpenAPI 3.1 specification", "responses": { "200": { "description": "OpenAPI JSON" } } } }
+    "/healthz": {
+      "get": {
+        "summary": "Kubernetes liveness probe",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    },
+                    "service": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "status": "ok",
+                  "service": "mcp-sentinel"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getHealthz"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "summary": "Kubernetes readiness probe (verifies audit chain)",
+        "responses": {
+          "200": {
+            "description": "Ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ready": {
+                      "type": "boolean"
+                    },
+                    "audit_chain_valid": {
+                      "type": "boolean"
+                    },
+                    "events": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "ready": true,
+                  "audit_chain_valid": true,
+                  "events": 0
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ready": {
+                      "type": "boolean"
+                    },
+                    "audit_chain_valid": {
+                      "type": "boolean"
+                    },
+                    "events": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "ready": false,
+                  "audit_chain_valid": false,
+                  "events": 1
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getReadyz"
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus v0.0.4 metrics scrape endpoint",
+        "responses": {
+          "200": {
+            "description": "Metrics text",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "mcp_sentinel_pinned_tools 0\n"
+              }
+            }
+          }
+        },
+        "operationId": "getMetrics"
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "summary": "Live dashboard summary",
+        "responses": {
+          "200": {
+            "description": "Overview JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "scan_summary": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "recent_events": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "audit_intact": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "scan_summary": {},
+                  "recent_events": [],
+                  "audit_intact": true
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiOverview"
+      }
+    },
+    "/api/scan": {
+      "get": {
+        "summary": "Discover and scan local MCP client configs",
+        "responses": {
+          "200": {
+            "description": "Scan report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configs_scanned": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "servers": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                },
+                "example": {
+                  "configs_scanned": [],
+                  "servers": [],
+                  "findings": [],
+                  "summary": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiScan"
+      }
+    },
+    "/api/events": {
+      "get": {
+        "operationId": "listEvents",
+        "summary": "Recent audit events in descending sequence order",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Exclusive upper sequence number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events and next_before cursor, null on last page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "next_before": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "events"
+                  ]
+                },
+                "example": {
+                  "events": [],
+                  "next_before": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page size or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "invalid_page"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/verify": {
+      "get": {
+        "summary": "Verify SHA-256 audit hash-chain integrity",
+        "responses": {
+          "200": {
+            "description": "Verification result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "total_events": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "valid": true,
+                  "total_events": 0
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiAuditVerify"
+      }
+    },
+    "/api/pins": {
+      "get": {
+        "summary": "List pinned SHA-256 tool manifests and drifts",
+        "responses": {
+          "200": {
+            "description": "Pins & drifts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pins": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "drifts": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  }
+                },
+                "example": {
+                  "pins": [],
+                  "drifts": []
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiPins"
+      }
+    },
+    "/api/graph": {
+      "get": {
+        "summary": "Sentinel Graph attack paths & RBCO cut",
+        "responses": {
+          "200": {
+            "description": "Graph JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "graph": {
+                      "type": "object",
+                      "properties": {
+                        "nodes": {
+                          "type": "array",
+                          "items": {}
+                        },
+                        "edges": {
+                          "type": "array",
+                          "items": {}
+                        }
+                      }
+                    },
+                    "optimization": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "data_label": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "graph": {
+                    "nodes": [],
+                    "edges": []
+                  },
+                  "optimization": {},
+                  "data_label": "REFERENCE_MODEL"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiGraph"
+      }
+    },
+    "/api/eval": {
+      "get": {
+        "summary": "RedTeam adversarial benchmark report",
+        "responses": {
+          "200": {
+            "description": "Eval metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total_cases": {
+                      "type": "integer"
+                    },
+                    "metrics": {
+                      "type": "object",
+                      "properties": {
+                        "f1": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  }
+                },
+                "example": {
+                  "total_cases": 1,
+                  "metrics": {
+                    "f1": 1.0
+                  },
+                  "details": []
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiEval"
+      }
+    },
+    "/api/governance/report": {
+      "get": {
+        "summary": "Governance evidence bundle",
+        "responses": {
+          "200": {
+            "description": "Evidence report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "audit_integrity": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "manifest_pins_count": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "audit_integrity": {},
+                  "manifest_pins_count": 0
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiGovernanceReport"
+      }
+    },
+    "/api/approvals": {
+      "get": {
+        "summary": "HITL approval queue",
+        "responses": {
+          "200": {
+            "description": "Approvals list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "approvals": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  }
+                },
+                "example": {
+                  "approvals": []
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiApprovals"
+      }
+    },
+    "/api/enterprise/status": {
+      "get": {
+        "summary": "Enterprise subsystem health, SLAs & feature flags",
+        "responses": {
+          "200": {
+            "description": "Enterprise status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "compliance_frameworks": {
+                      "type": "integer"
+                    },
+                    "tier_features": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                },
+                "example": {
+                  "compliance_frameworks": 15,
+                  "tier_features": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiEnterpriseStatus"
+      }
+    },
+    "/api/compliance/crosswalk": {
+      "get": {
+        "summary": "Cross-framework compliance control crosswalk (15 frameworks)",
+        "responses": {
+          "200": {
+            "description": "Compliance crosswalk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "frameworks_covered": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "frameworks_covered": 15
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiComplianceCrosswalk"
+      }
+    },
+    "/api/ciso/kpi": {
+      "get": {
+        "summary": "Executive CISO risk KPI summary",
+        "responses": {
+          "200": {
+            "description": "KPI JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total_calls": {
+                      "type": "integer"
+                    },
+                    "blocked_calls": {
+                      "type": "integer"
+                    },
+                    "block_rate_pct": {
+                      "type": "number"
+                    },
+                    "dlp_redactions": {
+                      "type": "integer"
+                    },
+                    "drift_alerts": {
+                      "type": "integer"
+                    },
+                    "avg_latency_ms": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "example": {
+                  "total_calls": 0,
+                  "blocked_calls": 0,
+                  "block_rate_pct": 0.0,
+                  "dlp_redactions": 0,
+                  "drift_alerts": 0,
+                  "avg_latency_ms": 0.0
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiCisoKpi"
+      }
+    },
+    "/api/support-bundle": {
+      "get": {
+        "summary": "Redacted diagnostic support bundle",
+        "responses": {
+          "200": {
+            "description": "Support bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "python_version": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "python_version": "3.12"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiSupportBundle"
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "OpenAPI 3.1 specification",
+        "responses": {
+          "200": {
+            "description": "OpenAPI JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "openapi": {
+                      "type": "string"
+                    },
+                    "paths": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                },
+                "example": {
+                  "openapi": "3.1.0",
+                  "paths": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getOpenapiJson"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "summary": "Health alias",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    },
+                    "service": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "status": "ok",
+                  "service": "mcp-sentinel"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiHealth"
+      }
+    }
   }
 }

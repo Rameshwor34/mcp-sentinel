@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel · Workflow planning</title>
+<style>
+*{box-sizing:border-box}body{margin:2rem auto;max-width:1200px;padding:0 1rem;background:#f1f5f8;color:#112b3f;font:16px/1.5 system-ui}
+h1,h2,p{margin:.4rem 0}section{background:white;border:1px solid #d4e0e7;border-radius:12px;margin:1rem 0;padding:1rem}
+.controls{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center}
+button,select,input{padding:.6rem;border:1px solid #9eb5be;border-radius:6px;background:white;color:#12404a;font:inherit;max-width:100%}
+button{cursor:pointer}button:hover{background:#ecf9f7}#canvas{overflow:auto;max-height:520px;border:1px solid #cadbe2}
+#map{max-width:210px;max-height:120px;cursor:crosshair;border:1px solid #92a6b1}
+#metrics{font-size:1.12rem;color:#006557;font-weight:600;margin:1rem 0}
+#plot{width:min(100%,500px);background:#f5f9fa}g{cursor:move}g:focus rect{stroke:#cc5818;stroke-width:4}
+#edges{overflow:auto}td,th{padding:.4rem;text-align:left;border-bottom:1px solid #e5eced}table{width:100%;border-collapse:collapse}
+svg{display:block}svg text{pointer-events:none}output{display:block}small{color:#46626c}
+</style>
+<h1>Workflow planning</h1>
+<p>Compare candidate changes on a saved graph. No changes are deployed.</p>
+<section><div class="controls"><label>Scenario <select id="scenario"></select></label>
+<label>Budget <input id="budget" type="range" min="0" step="1"></label><strong id="amount"></strong></div>
+<output id="metrics" aria-live="polite"></output>
+<svg id="plot" viewBox="0 0 420 145" role="img" aria-label="Residual exposure against utility consumed"></svg>
+<p>Horizontal axis shows utility consumed. Vertical axis shows modeled exposure.</p>
+<ol id="sequence"></ol></section>
+<section><h2>Relationships</h2>
+<div class="controls"><label>Relationship <select id="relation"><option value="">All</option></select></label>
+<button id="save">Save layout</button><button id="restore">Restore layout</button><button id="reset">Reset nodes</button></div>
+<p id="note">Drag a node or focus it and use the arrow keys. Red dashed lines mark proposed cuts.</p>
+<div id="canvas"><svg id="graph"></svg></div>
+<small>Click the overview to navigate</small><svg id="map" role="img" aria-label="Graph overview"></svg>
+<div id="edges"><table><thead><tr><th>Source</th><th>Relationship</th><th>Destination</th><th>Proposal</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<script type="application/json" id="payload">__PAYLOAD__</script>
+<script>
+const {graph,result}=JSON.parse(document.getElementById("payload").textContent);
+const by=id=>document.getElementById(id);
+const layers=["Agent","MCPServer","Tool","Credential","DataSource"];
+for(const n of graph.nodes)if(!layers.includes(n.kind))layers.push(n.kind);
+const counts=new Map(),initial=new Map();
+for(const n of graph.nodes){
+ const i=counts.get(n.kind)||0;
+ initial.set(n.id,[115+235*layers.indexOf(n.kind),75+i*96]);counts.set(n.kind,i+1)
+}
+const width=layers.length*235,height=Math.max(340,Math.max(0,...counts.values())*96+70);
+let pos=new Map(initial);
+const store="sentinel-planner-"+location.pathname;
+const svg=by("graph");
+svg.setAttribute("width",width);svg.setAttribute("height",height);
+by("map").setAttribute("viewBox","0 0 "+width+" "+height);
+function shape(parent,tag,attrs,label){
+ const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+ for(const k in attrs)el.setAttribute(k,attrs[k]);
+ if(label!==undefined)el.textContent=label;
+ parent.append(el);return el
+}
+for(const key of Object.keys(result.plans))if(result.plans[key].curve.length)by("scenario").add(new Option(key,key));
+for(const kind of new Set(graph.edges.map(e=>e.rel)))by("relation").add(new Option(kind,kind));
+function draw(){
+ const curve=result.plans[by("scenario").value]?.curve||[];
+ const plan=curve[Number(by("budget").value)];
+ const cuts=new Set((plan?.cuts||[]).map(x=>JSON.stringify(x)));
+ by("amount").textContent=plan?.budget??"";
+ by("metrics").textContent=(result.partial?"Incomplete search · ":"")+(plan?"Exposure "+result.baseline+" → "+plan.residual+
+ " · Utility lost "+plan.utility+" · "+cuts.size+" cuts · "+(plan.meets_goal?"Target met":"Above target"):"No complete scenario");
+ by("plot").replaceChildren();by("sequence").replaceChildren();
+ if(plan){
+   const max=Math.max(...curve.map(p=>p.utility),.001);
+   for(const p of curve){
+     shape(by("plot"),"circle",{cx:18+380*p.utility/max,cy:120-104*p.residual/(result.baseline||1),r:p===plan?7:4,fill:p===plan?"#be431c":"#007a71"})
+   }
+   shape(by("plot"),"path",{d:"M8 5 V130 H410",stroke:"#506875",fill:"none"});
+   for(const c of plan.trace){
+     const li=document.createElement("li");li.textContent=c.cut.join(" → ")+" reduces exposure by "+c.reduction+" at cumulative cost "+c.loss;
+     by("sequence").append(li)
+   }
+ }
+ svg.replaceChildren();by("rows").replaceChildren();
+ layers.forEach((kind,i)=>shape(svg,"text",{x:i*235+20,y:24,fill:"#345263"},kind));
+ for(const e of graph.edges){
+   if(by("relation").value&&by("relation").value!==e.rel)continue;
+   const cut=cuts.has(JSON.stringify([e.src,e.dst]));
+   const [x1,y1]=pos.get(e.src),[x2,y2]=pos.get(e.dst);
+   shape(svg,"line",{x1,y1,x2,y2,stroke:cut?"#bd421e":"#709099","stroke-width":cut?4:2,"stroke-dasharray":cut?"6 4":"none"});
+   const row=by("rows").insertRow();
+   for(const s of [e.src,e.rel,e.dst,cut?"Cut":"Keep"])row.insertCell().textContent=s;
+ }
+ for(const n of graph.nodes){
+   const [x,y]=pos.get(n.id);
+   const group=shape(svg,"g",{tabindex:0,role:"button","aria-label":n.label||n.id,transform:"translate("+x+","+y+")"});
+   shape(group,"rect",{x:-100,y:-22,width:200,height:44,rx:9,fill:"#102f40"});
+   shape(group,"text",{"text-anchor":"middle",fill:"white",y:5,"font-size":13},(n.label||n.id).slice(0,27));
+   shape(group,"title",{},n.id);
+   const move=(a,b)=>pos.set(n.id,[Math.max(100,Math.min(width-100,a)),Math.max(46,Math.min(height-23,b))]);
+   group.onpointerdown=e=>{e.preventDefault();drag=n.id};
+   group.onkeydown=e=>{
+     if(!e.key.startsWith("Arrow"))return;
+     e.preventDefault();move(x+10*((e.key==="ArrowRight")-(e.key==="ArrowLeft")),y+10*((e.key==="ArrowDown")-(e.key==="ArrowUp")));
+     const i=graph.nodes.indexOf(n);draw();svg.querySelectorAll("g")[i].focus()
+   }
+ }
+ by("map").replaceChildren();
+ for(const el of svg.children){const copy=el.cloneNode(true);copy.removeAttribute("tabindex");copy.removeAttribute("role");by("map").append(copy)}
+}
+let drag=null;
+window.onpointerup=window.onpointercancel=()=>drag=null;
+svg.onpointermove=e=>{
+ if(drag===null)return;
+ const b=svg.getBoundingClientRect();
+ pos.set(drag,[Math.max(100,Math.min(width-100,e.clientX-b.left)),Math.max(46,Math.min(height-23,e.clientY-b.top))]);draw()
+};
+by("map").onclick=e=>{
+ const b=by("map").getBoundingClientRect(),c=by("canvas");
+ c.scrollTo((e.clientX-b.left)*width/b.width-c.clientWidth/2,(e.clientY-b.top)*height/b.height-c.clientHeight/2)
+};
+by("scenario").onchange=()=>{
+ by("budget").max=Math.max(0,(result.plans[by("scenario").value]?.curve.length||0)-1);
+ by("budget").value=by("budget").max;draw()
+};
+by("budget").oninput=by("relation").onchange=draw;
+by("save").onclick=()=>{
+ try{localStorage.setItem(store,JSON.stringify({nodes:[...pos],scenario:by("scenario").value,budget:by("budget").value,relation:by("relation").value}));by("note").textContent="Layout saved in this browser."}
+ catch{by("note").textContent="Storage unavailable."}
+};
+by("restore").onclick=()=>{
+ try{const state=JSON.parse(localStorage.getItem(store));if(!state)return;
+ for(const [key,p] of state.nodes)if(initial.has(key)&&p.length===2&&p.every(Number.isFinite))pos.set(key,p);
+ by("scenario").value=state.scenario;by("scenario").onchange();by("budget").value=state.budget;by("relation").value=state.relation;draw()}
+ catch{by("note").textContent="Could not restore layout."}
+};
+by("reset").onclick=()=>{pos=new Map(initial);draw()};
+by("scenario").onchange()
+</script></html>
