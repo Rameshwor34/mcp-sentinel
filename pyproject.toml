@@ -41,7 +41,7 @@ include-package-data = false
 
 [tool.setuptools.package-data]
 "sentinel_core.suites" = ["*.json"]
-"sentinel_core.web" = ["index.html"]
+"sentinel_core.web" = ["index.html", "dashboard.js", "workspace.js", "workspace.css", "labels.json"]
 "sentinel_core.spec" = ["openapi.json"]
 
 [tool.pytest.ini_options]

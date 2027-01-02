@@ -1,4 +1,5 @@
 """Optional headless checks. Use an installed Edge or Chrome with Playwright."""
+
 import json
 import os
 from pathlib import Path
@@ -7,21 +8,21 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
-ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from sentinel_core import workbench
 
 
-def editor_check(browser,root):
-    source=root/"example.json"
+def editor_check(browser, root):
+    source = root / "example.json"
     source.write_text(json.dumps(workbench.template()))
-    file=root/"editor.html"
-    file.write_text(workbench.editor(source),encoding="utf8")
-    page=browser.new_page()
+    file = root / "editor.html"
+    file.write_text(workbench.editor(source), encoding="utf8")
+    page = browser.new_page()
     page.goto(file.as_uri())
     page.locator("#draft").fill('{"rules":[]}')
     page.reload()
-    assert page.locator("#draft").input_value()=='{"rules":[]}'
+    assert page.locator("#draft").input_value() == '{"rules":[]}'
     page.get_by_text("Format JSON").click()
     assert "\n" in page.locator("#draft").input_value()
     page.locator("#field").fill("args.amount")
@@ -33,9 +34,120 @@ def editor_check(browser,root):
     page.close()
 
 
-if __name__=="__main__":
-    with TemporaryDirectory() as tmp,sync_playwright() as pw:
-        browser=pw.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL","msedge"),headless=True)
-        editor_check(browser,Path(tmp))
+def dashboard_check(browser, root):
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from unittest.mock import patch
+    from sentinel_core import server, governance, trends
+
+    events = trends.fixture()["rows"]
+    for i, event in enumerate(events):
+        event["tool_name"] = (
+            "<img src=x onerror=alert(1)>" if i == 0 else event["tool_name"]
+        )
+        event["args_redacted"] = {"canary": "not-for-export"}
+    file = root / "sample.json"
+    file.write_text(json.dumps({"events": events * 12}))
+
+    def fake_scan():
+        return dict(servers=[], summary={"total_servers": 0}, findings=[])
+
+    with (
+        patch.dict(os.environ, MCP_SENTINEL_DB=str(root / "browser.db")),
+        patch.object(server, "scan_local_clients", fake_scan),
+        patch.object(governance, "scan_local_clients", fake_scan),
+        ThreadingHTTPServer(("127.0.0.1", 0), server.SentinelAPIHandler) as http,
+    ):
+        thread = Thread(target=http.serve_forever, daemon=True)
+        http.daemon_threads=False
+        thread.start()
+        try:
+            page = browser.new_page(viewport={"width": 1360, "height": 900})
+            page.set_default_timeout(6000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on(
+                "console",
+                lambda msg: errors.append(msg.text) if msg.type == "error" else None,
+            )
+            page.goto(f"http://127.0.0.1:{http.server_port}/")
+            for badge in page.locator(".panelTools span").all():
+                badge.filter(has_text="Updated").wait_for(state="attached")
+            assert all(
+                "Updated" in s
+                for s in page.locator(".panelTools span").all_text_contents()
+            )
+            page.locator("#palette").click()
+            page.keyboard.press("Escape")
+            assert page.locator("#palette").evaluate("el=>el===document.activeElement")
+            page.locator("[data-tab=graph]").click()
+            page.locator("#graph-svg g").first.focus()
+            page.keyboard.press("ArrowRight")
+            assert "QuantAI" in page.locator("#graphInfo").inner_text()
+            page.keyboard.press("Control+k")
+            page.locator("#query").fill("Execution")
+            page.keyboard.press("Enter")
+            page.locator("#pause").click()
+            assert "Resume" in page.locator("#pause").inner_text()
+            page.locator("#file").set_input_files(file)
+            page.locator("#source").filter(has_text="snapshot").wait_for()
+            assert page.locator("#rows tr").count() < 30
+            assert (
+                page.locator("#events-scroll table").get_attribute("aria-rowcount")
+                == "1153"
+            )
+            page.locator("#events-scroll").evaluate("el=>el.scrollTop=el.scrollHeight")
+            page.locator('tr[aria-rowindex="1153"]').wait_for()
+            assert page.locator("#rows img").count() == 0
+            page.locator("#searchTool").fill("write")
+            page.locator("#applyFilter").click()
+            assert "372" in page.locator("#summary").inner_text()
+            page.locator("#undoFilter").click()
+            page.locator("#event-head button").first.click()
+            assert (
+                page.locator("#event-head th").first.get_attribute("aria-sort")
+                == "ascending"
+            )
+            page.locator("#compare").click()
+            page.locator("#leftList li").first.wait_for()
+            assert (
+                page.locator("#leftList li").count() > 0
+                and page.locator("#rightList li").count() > 0
+            )
+            page.get_by_text("Columns and files").click()
+            page.locator('#columns input[value="rule_id"]').uncheck()
+            assert page.locator("#event-head button").count() == 6
+            with page.expect_download() as d:
+                page.locator("#exportEvents").click()
+            assert "not-for-export" not in d.value.path().read_text()
+            page.locator("#settings").click()
+            page.locator("#density").select_option("dense")
+            page.locator("#auditView").click()
+            assert "Missing labels: none" in page.locator("#checks").inner_text()
+            page.set_viewport_size({"width": 340, "height": 780})
+            for mode in ("pseudo", "rtl", "standard"):
+                page.locator("#language").select_option(mode)
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth<=window.innerWidth"
+                ), mode
+            page.locator("#reset").click()
+            page.locator("#live").click()
+            page.locator("#themeBtn").click()
+            page.locator('main[aria-busy="false"]').wait_for()
+            assert page.locator("html").get_attribute("data-theme") == "light"
+            page.close()
+            assert not errors, errors
+        finally:
+            http.shutdown()
+            thread.join(2)
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as tmp, sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            channel=os.environ.get("BROWSER_CHANNEL", "msedge"), headless=True
+        )
+        editor_check(browser, Path(tmp))
+        dashboard_check(browser, Path(tmp))
         browser.close()
         print("Browser checks passed")

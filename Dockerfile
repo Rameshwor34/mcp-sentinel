@@ -16,6 +16,8 @@ COPY --chown=10001:10001 cli ./cli
 COPY --chown=10001:10001 web ./web
 COPY --chown=10001:10001 policies ./policies
 COPY --chown=10001:10001 eval ./eval
+COPY --chown=10001:10001 sdks ./sdks
+COPY --chown=10001:10001 docs/openapi.json ./docs/openapi.json
 
 RUN pip install --no-cache-dir -e .
 

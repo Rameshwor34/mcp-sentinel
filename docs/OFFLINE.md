@@ -252,3 +252,13 @@ python -m cli.main design demo.json --at 2027-02-01T12:00:00Z --format formatted
 Open draft.html locally for synthetic draft editing. It saves to browser storage when available. Download a JSON copy, keep any included files alongside it, then run design again. Use JSON comment or rationale fields to preserve notes during formatting. The formatter accepts strict JSON. File includes use an include array of relative paths under the root policy directory. Included rules take precedence in listed order.
 
 Rules have a unique id, an effect (ALLOW, DENY or REQUIRE_HITL), a tool glob, optional subject (literal, * or @group), owner, rationale and when list. A condition is a named snippet or an array with field, comparison (eq, ne, lt, lte, gt, gte) and literal. Use dot paths for arguments. Missing conditions fail to match. No match defaults to DENY. Define hour schedules with utc_offset_minutes and optional expires timestamps. Scope uses only identity, tool and supplied time. Complete context belongs in cases. The first matching rule wins. A failed expect assertion or disagreement between expanded and unexpanded matches returns 1.
+
+## Dashboard and accessibility
+
+Run `python -m cli.main ui`, then open the loopback address it prints. The interface scripts and translation file are served from the same origin under the existing content security policy. No CDN is required.
+
+For items 481â€“520 press Ctrl+K (Cmd+K on macOS) or select Find a view. The inspector displays the latest 500 events, refreshed every ten seconds while the page is visible. Pause retains the newest page in memory and counts unseen IDs in that page. Use audit exports for longer histories. Snapshot mode suspends live polling and replaces only the event selection and its overview count. Other panels retain the preceding workspace data. Snapshot exports contain identifiers. They exclude call arguments and results. Treat them as private.
+
+Use View options for width, density, text spacing, start view and language previews. Selected columns and preferences are browser-local. The inspector height is resizable. Reset view leaves the source records alone. Filters and event sorting are temporary. Graph nodes support left/right navigation and up/down neighbor selection. The browser contrast and target-size check is a diagnostic aid. The editable web/labels.json catalog covers navigation and common controls. Data and explanatory text remain in English.
+
+Optional browser regression tests use a locally available Playwright Python package and installed Edge or Chrome. Run `python tests/browser_checks.py` with BROWSER_CHANNEL set to msedge or chrome. Tests use temporary storage and fictional configs.

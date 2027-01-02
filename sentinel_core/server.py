@@ -55,6 +55,22 @@ class SentinelAPIHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if path == "/favicon.ico":
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.end_headers()
+            return
+
+        assets = {"/dashboard.js":"text/javascript","/workspace.js":"text/javascript",
+                  "/workspace.css":"text/css","/labels.json":"application/json"}
+        if path in assets:
+            body = WEB_INDEX.with_name(path[1:]).read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", assets[path]+"; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self._apply_security_headers()
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if path == "/" or path == "/index.html":
             html = WEB_INDEX.read_bytes()

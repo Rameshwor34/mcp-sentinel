@@ -27,7 +27,7 @@ def routes():
             for part in ast.walk(node.comparators[0]):
                 if isinstance(part, ast.Constant) and isinstance(part.value, str):
                     result.add("GET " + part.value)
-    return result - {"GET /", "GET /index.html"}
+    return result - {"GET /", "GET /index.html", "GET /favicon.ico"}
 
 
 def flatten(obj, path=""):
