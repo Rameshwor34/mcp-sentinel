@@ -329,6 +329,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8420, *, token_file: Path | 
             raise ValueError("Local authentication requires loopback")
         host = "127.0.0.1"
         read_ui_token(token_file)
+    AuditLedger()  # Initialize WAL before parallel dashboard requests.
     httpd = ThreadingHTTPServer((host, port), SentinelAPIHandler)
     httpd.token_file = token_file
     httpd.policy_engine = policy_engine

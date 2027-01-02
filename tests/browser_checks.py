@@ -75,6 +75,7 @@ def dashboard_check(browser, root):
 
         examples = freeze_example()
         http.policy_engine = policy_from_mapping(examples["profile"])
+        server.AuditLedger()  # Initialize WAL before parallel dashboard requests.
         http.token_file = root / "test-token"
         http.token_file.write_text("b" * 42)
         thread = Thread(target=http.serve_forever, daemon=True)

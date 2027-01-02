@@ -23,6 +23,8 @@ from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, Optional
 
+from .delivery import Delivery
+from .models import Decision
 from .auth import OAuth2ResourceVerifier, build_rfc9728_metadata
 from .enterprise_audit_compliance import issue_signed_receipt
 from .enterprise_protocol import build_custom_ca_context, decode_frame, validate_jsonrpc_frame
@@ -70,6 +72,7 @@ def make_http_gateway_handler(
     receipt_secret: Optional[bytes] = None,
     max_agents: int = 1024,
     tls_context: Optional[ssl.SSLContext] = None,
+    delivery: Optional[Delivery] = None,
 ) -> type[BaseHTTPRequestHandler]:
     """Build a request handler class wired to the given security components."""
     rl = limiter or TokenBucketLimiter(rate_per_sec=20.0, burst=40)
@@ -243,6 +246,17 @@ def make_http_gateway_handler(
                 self._send_json(err, status=HTTPStatus.FORBIDDEN, extra_headers=extra)
                 return
 
+            if delivery is not None:
+                keys = self.headers.get_all("Idempotency-Key", []) if msg.get("method") == "tools/call" else None
+                ticket, reason = delivery.begin(agent_id, server_id, keys)
+                if reason:
+                    status = {"duplicate_request":409,"invalid_idempotency_key":400}.get(reason,503)
+                    with state_lock:
+                        event = session._log_decision("gateway/delivery", msg.get("method","response"),
+                            Decision.DENY, reason, ["Stopped before upstream delivery"], 0.0)
+                    self._send_json(session._rpc_error(msg,-32012,reason,{"rule_id":reason,"event_id":event.event_id}),status=status)
+                    return
+            success = False
             # 5. Forward to upstream & inspect response
             try:
                 upstream_resp = send_fn(fwd or msg)
@@ -250,12 +264,17 @@ def make_http_gateway_handler(
                     raise ValueError("invalid response")
                 if "method" in upstream_resp or upstream_resp.get("id") != msg.get("id"):
                     raise ValueError("unexpected upstream message")
+                success = True
             except (ValueError, OSError, RecursionError, HTTPException):
                 self._send_json(
                     {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32004, "message": "Invalid or unavailable upstream response"}},
                     status=HTTPStatus.BAD_GATEWAY,
                 )
                 return
+
+            finally:
+                if delivery is not None:
+                    delivery.finish(ticket, success)
 
             with state_lock:
                 safe_resp = session.process_server_message(upstream_resp)
@@ -283,6 +302,8 @@ def run_http_gateway(
     tls_context: Optional[ssl.SSLContext] = None,
     policy=None,
     redactor=DEFAULT,
+    require_idempotency=False,
+    circuit_breaker=False,
 ) -> None:
     processor = SentinelGatewayProcessor(server_id=server_id, metadata_only=metadata_only, policy=policy, redactor=redactor)
     verifier = (
@@ -290,7 +311,9 @@ def run_http_gateway(
         if signing_secret
         else None
     )
-    handler = make_http_gateway_handler(server_id, upstream_url, processor, verifier=verifier, tls_context=tls_context)
+    delivery = Delivery(processor.audit.db_path, require_idempotency, circuit_breaker)
+    handler = make_http_gateway_handler(server_id, upstream_url, processor, verifier=verifier,
+        tls_context=tls_context, delivery=delivery if require_idempotency or circuit_breaker else None)
     httpd = ThreadingHTTPServer((host, port), handler)
     print(f"MCP Sentinel HTTP Gateway for '{server_id}' listening at http://{host}:{port}")
     try:

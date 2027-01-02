@@ -251,6 +251,8 @@ def _cmd_http_proxy(args: argparse.Namespace) -> int:
         return 2
     run_http_gateway(
         tls_context=context,
+        require_idempotency=args.require_idempotency,
+        circuit_breaker=args.circuit_breaker,
         policy=policy,
         server_id=args.server_id,
         upstream_url=args.upstream,
@@ -590,6 +592,8 @@ def build_parser() -> argparse.ArgumentParser:
         proxy.add_argument("--dlp-profile",type=Path,help="Load a local redaction dictionary and response-masking settings")
         proxy.add_argument("--policy-manifest",type=Path,help="Ed25519 manifest covering the policy file")
         proxy.add_argument("--policy-public-key",type=Path,help="Trusted Ed25519 public key PEM")
+    sp_http.add_argument("--require-idempotency",action="store_true",help="Require a unique Idempotency-Key per tool call for one hour")
+    sp_http.add_argument("--circuit-breaker",action="store_true",help="Pause forwarding for 30 seconds after three consecutive upstream failures")
     sp_http.set_defaults(func=_cmd_http_proxy)
 
     sp_gov = sub.add_parser("gov", help="Export governance evidence & compliance mapping bundle")

@@ -351,3 +351,83 @@ def test_per_subject_manifest_review(tmp_path, monkeypatch):
         assert post(address, "lookup", headers("bob"))[0] == 403
         assert post(address, "lookup", headers("alice"))[0] == 200
         assert calls == ["tools/list", "tools/call", "tools/call"]
+
+
+def test_delivery_controls(tmp_path, monkeypatch):
+    from sentinel_core.delivery import Delivery
+
+    path = tmp_path / "db"
+    monkeypatch.setenv("MCP_SENTINEL_DB", str(path))
+    clock = [0]
+    gate = Delivery(path, True, True, lambda: clock[0])
+    processor = SentinelGatewayProcessor("desk")
+    calls = []
+
+    def send(req):
+        calls.append(req)
+        if len(calls) <= 3:
+            raise TimeoutError()
+        return dict(jsonrpc="2.0", id=req["id"], result={})
+
+    def key(n):
+        return {"Idempotency-Key": f"fixture-key-{n}"}
+
+    handler = make_http_gateway_handler(
+        "desk", "unused", processor, upstream_sender=send, delivery=gate
+    )
+    with serve(handler) as address:
+        assert post(address, "record", {})[0] == 400
+        for n in range(3):
+            assert post(address, "record", key(n))[0] == 502
+            if n == 0:
+                assert post(address, "record", key(n))[0] == 409
+        assert post(address, "record", key(3))[0] == 503
+        assert len(calls) == 3
+        clock[0] = 30
+        assert post(address, "record", key(3))[0] == 200
+        assert post(address, "record", key(3))[0] == 409
+        assert len(calls) == 4
+    assert processor.audit.verify_chain().valid
+    assert "fixture-key" not in json.dumps(processor.audit.list_events())
+    assert (
+        Delivery(path, True).begin(processor.agent_id, "desk", ["fixture-key-3"])[1]
+        == "duplicate_request"
+    )
+
+
+def test_delivery_concurrency(tmp_path, monkeypatch):
+    from sentinel_core.delivery import Delivery
+
+    now = [100]
+    monkeypatch.setattr("sentinel_core.delivery.time.time", lambda: now[0])
+    gates = [Delivery(tmp_path / "db", True) for _ in range(6)]
+
+    def claim(gate):
+        return gate.begin("user", "docs", ["same-request"])[1]
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        assert list(pool.map(claim, gates)).count(None) == 1
+    now[0] += 3600
+    assert claim(gates[0]) is None
+    assert gates[0].begin("other", "docs", ["same-request"])[1] is None
+
+
+def test_circuit_recovery(tmp_path):
+    from sentinel_core.delivery import Delivery
+
+    clock = [0]
+    gate = Delivery(tmp_path / "db", breaker=True, clock=lambda: clock[0])
+
+    def start():
+        return gate.begin("subject", "docs", None)
+
+    stale, _ = start()
+    for _ in range(3):
+        gate.finish(start()[0], False)
+    gate.finish(stale, True)
+    assert start()[1] == "upstream_circuit_open"
+    clock[0] = 30
+    probe, error = start()
+    assert not error and start()[1] == "upstream_circuit_open"
+    gate.finish(probe, True)
+    assert start()[1] is None

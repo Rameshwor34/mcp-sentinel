@@ -158,6 +158,23 @@ sentinel http-proxy --server-id notes --upstream https://notes.example/mcp --ca-
 
 Supply your own PEM files. Restrict the unencrypted client key file to the gateway account. The CA bundle replaces the default trust roots for this upstream. Redirects and compressed messages are rejected. The HTTP and standard stdio proxies limit each JSON frame to 2 MiB. Supervised stdio defaults to 1 MiB and accepts a configurable frame_bytes limit. All three reject duplicate JSON fields, non-finite numbers and ambiguous envelopes. Standard stdio requires newline-terminated frames. It does not implement resumable streaming.
 
+Two optional `http-proxy` switches protect upstream delivery.
+
+* `--require-idempotency` requires an `Idempotency-Key` header on every
+  `tools/call`, including reads. Use a unique value of 8–128 ASCII letters,
+  digits or `._:-` per operation. Reuse it for retries. SQLite stores a digest
+  scoped to the subject and server for one hour. Duplicates return HTTP 409
+  even after an upstream timeout. Check the original outcome before issuing
+  a new key. No response is cached. The limit is 100,000 live keys per
+  database. This only coordinates processes using that same SQLite file.
+* `--circuit-breaker` pauses this listener after three consecutive failed
+  upstream exchanges. After 30 seconds it admits one recovery request.
+  A valid JSON-RPC error counts as a working connection. No automatic
+  retries occur. An open circuit returns 503 without reserving a key.
+
+A policy ALLOW records authorization only. A separate `gateway/delivery`
+denial records a later stop. Neither confirms successful execution.
+
 These TLS options apply only to the upstream. Keep the HTTP listener on loopback. To verify incoming bearer tokens, set `--signing-secret-file` to a protected UTF-8 file with one high-entropy HS256 secret (32 to 4,096 bytes) and `--audience` to the expected resource identifier. The secret is loaded at startup. Without a signing secret, the listener accepts anonymous requests. With verification enabled, each subject has its own trace, call budget and taint state for the lifetime of this process. Manifest pins remain shared for the server. At 1,024 distinct subjects, the gateway rejects new subjects instead of discarding history. Unauthenticated traffic uses a single identity. This is single-process state, with no cross-replica synchronization.
 
 ### Restrict local dashboard access
